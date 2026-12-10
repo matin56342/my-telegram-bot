@@ -8,18 +8,18 @@ import time
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-# ۱۰ ارز مهم از صرافی Binance
+# ۱۰ ارز مهم (شناسه‌های CoinCap)
 COINS = {
-    "BTCUSDT": "BTC",
-    "ETHUSDT": "ETH",
-    "BNBUSDT": "BNB",
-    "SOLUSDT": "SOL",
-    "XRPUSDT": "XRP",
-    "ADAUSDT": "ADA",
-    "DOGEUSDT": "DOGE",
-    "TRXUSDT": "TRX",
-    "DOTUSDT": "DOT",
-    "LTCUSDT": "LTC"
+    "bitcoin": "BTC",
+    "ethereum": "ETH",
+    "tether": "USDT",
+    "binance-coin": "BNB",
+    "solana": "SOL",
+    "xrp": "XRP",
+    "usd-coin": "USDC",
+    "cardano": "ADA",
+    "dogecoin": "DOGE",
+    "tron": "TRX"
 }
 
 # تنظیمات حافظه موقت (کش)
@@ -31,25 +31,24 @@ def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
     
-    # اگر اطلاعات کمتر از ۶۰ ثانیه پیش گرفته شده، از همون استفاده کن
     if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
         return cached_data
         
-    url = "https://api.binance.com/api/v3/ticker/24hr"
+    ids = ",".join(COINS.keys())
+    url = f"https://api.coincap.io/v2/assets?ids={ids}"
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
         
-        # فیلتر کردن ارزهای مورد نظر
         result = {}
-        for item in data:
-            symbol = item['symbol']
-            if symbol in COINS:
-                result[symbol] = {
-                    'usd': float(item['lastPrice']),
-                    'usd_24h_change': float(item['priceChangePercent']),
-                    'usd_market_cap': float(item['quoteVolume'])
+        for item in data.get('data', []):
+            symbol_id = item['id']
+            if symbol_id in COINS:
+                result[symbol_id] = {
+                    'usd': float(item['priceUsd']),
+                    'usd_24h_change': float(item['changePercent24Hr']),
+                    'usd_market_cap': float(item['marketCapUsd'])
                 }
         
         cached_data = result
@@ -96,9 +95,9 @@ def build_price_message():
             message += (
                 f"*{symbol}* | {price_str}\n"
                 f"   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n"
-                f"   حجم معاملات: {mcap_str}\n\n"
+                f"   مارکت‌کپ: {mcap_str}\n\n"
             )
-    message += "🕒 _منبع: Binance_"
+    message += "🕒 _منبع: CoinCap_"
     return message
 
 def main_menu():
@@ -151,7 +150,7 @@ def callback(call):
     elif call.data == "about":
         about_text = (
             "ℹ️ *درباره این ربات*\n\n"
-            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از Binance دریافت و نمایش می‌دهد."
+            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CoinCap دریافت و نمایش می‌دهد."
         )
         bot.edit_message_text(
             about_text,
