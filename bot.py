@@ -8,11 +8,9 @@ import time
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-# ۱۰ ارز مهم برای CryptoCompare
 COINS = ["BTC", "ETH", "BNB", "SOL", "XRP", "ADA", "DOGE", "TRX", "DOT", "LTC"]
 
-# تنظیمات حافظه موقت (کش)
-CACHE_DURATION = 60  # ثانیه
+CACHE_DURATION = 60
 cached_data = None
 last_fetch_time = 0
 
@@ -25,8 +23,14 @@ def get_crypto_prices():
         
     symbols = ",".join(COINS)
     url = f"https://min-api.cryptocompare.com/data/pricemultifull?fsyms={symbols}&tsyms=USD"
+    
+    # این هدر باعث میشه سرور فکر کنه ما با مرورگر کروم وصل شدیم و ما رو بلاک نکنه
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+    }
+    
     try:
-        response = requests.get(url, timeout=10)
+        response = requests.get(url, headers=headers, timeout=10)
         response.raise_for_status()
         data = response.json()
         
@@ -132,7 +136,7 @@ def callback(call):
     elif call.data == "about":
         about_text = (
             "ℹ️ *درباره این ربات*\n\n"
-            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CryptoCompare دریافت و نمایش می‌دهد."
+            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را دریافت و نمایش می‌دهد."
         )
         bot.edit_message_text(
             about_text,
