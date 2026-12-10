@@ -8,19 +8,8 @@ import time
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-# ۱۰ ارز مهم (شناسه‌های CoinCap)
-COINS = {
-    "bitcoin": "BTC",
-    "ethereum": "ETH",
-    "tether": "USDT",
-    "binance-coin": "BNB",
-    "solana": "SOL",
-    "xrp": "XRP",
-    "usd-coin": "USDC",
-    "cardano": "ADA",
-    "dogecoin": "DOGE",
-    "tron": "TRX"
-}
+# ۱۰ ارز مهم برای CryptoCompare
+COINS = ["BTC", "ETH", "BNB", "SOL", "XRP", "ADA", "DOGE", "TRX", "DOT", "LTC"]
 
 # تنظیمات حافظه موقت (کش)
 CACHE_DURATION = 60  # ثانیه
@@ -34,41 +23,34 @@ def get_crypto_prices():
     if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
         return cached_data
         
-    ids = ",".join(COINS.keys())
-    url = f"https://api.coincap.io/v2/assets?ids={ids}"
+    symbols = ",".join(COINS)
+    url = f"https://min-api.cryptocompare.com/data/pricemultifull?fsyms={symbols}&tsyms=USD"
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
         
-        result = {}
-        for item in data.get('data', []):
-            symbol_id = item['id']
-            if symbol_id in COINS:
-                result[symbol_id] = {
-                    'usd': float(item['priceUsd']),
-                    'usd_24h_change': float(item['changePercent24Hr']),
-                    'usd_market_cap': float(item['marketCapUsd'])
-                }
-        
-        cached_data = result
+        cached_data = data
         last_fetch_time = current_time
-        return result
+        return data
     except Exception as e:
         print(f"API Error: {e}")
         return cached_data 
 
 def build_price_message():
     data = get_crypto_prices()
-    if not data:
+    if not data or 'RAW' not in data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
 
     message = "📊 *قیمت لحظه‌ای ارزهای دیجیتال (دلار)*\n\n"
-    for symbol_id, symbol in COINS.items():
-        if symbol_id in data:
-            price = data[symbol_id]['usd']
-            change = data[symbol_id]['usd_24h_change']
-            market_cap = data[symbol_id]['usd_market_cap']
+    raw_data = data['RAW']
+    
+    for symbol in COINS:
+        if symbol in raw_data and 'USD' in raw_data[symbol]:
+            item = raw_data[symbol]['USD']
+            price = item['PRICE']
+            change = item['CHANGEPCT24HOUR']
+            market_cap = item['MKTCAP']
             
             if change > 0:
                 change_icon = "🟢"
@@ -97,7 +79,7 @@ def build_price_message():
                 f"   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n"
                 f"   مارکت‌کپ: {mcap_str}\n\n"
             )
-    message += "🕒 _منبع: CoinCap_"
+    message += "🕒 _منبع: CryptoCompare_"
     return message
 
 def main_menu():
@@ -150,7 +132,7 @@ def callback(call):
     elif call.data == "about":
         about_text = (
             "ℹ️ *درباره این ربات*\n\n"
-            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CoinCap دریافت و نمایش می‌دهد."
+            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CryptoCompare دریافت و نمایش می‌دهد."
         )
         bot.edit_message_text(
             about_text,
