@@ -97,99 +97,89 @@ def build_price_message():
     message += "🕒 _منبع: CoinLore_"
     return message
 
-# ----------------- منوی اصلی -----------------
-def main_menu():
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(
-        types.InlineKeyboardButton("💰 قیمت لحظه‌ای ارزها", callback_data="crypto_prices"),
-        types.InlineKeyboardButton("📜 قوانین", callback_data="rules"),
-        types.InlineKeyboardButton("🔄 به‌روزرسانی قیمت‌ها", callback_data="refresh_crypto"),
-        types.InlineKeyboardButton("ℹ️ درباره ربات", callback_data="about"),
-    )
+# ----------------- ساخت پنل شیشه‌ای (۴ دکمه) -----------------
+def main_panel():
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    btn_prices = types.InlineKeyboardButton("💰 قیمت لحظه‌ای", callback_data="crypto_prices")
+    btn_refresh = types.InlineKeyboardButton("🔄 به‌روزرسانی", callback_data="refresh_crypto")
+    btn_rules = types.InlineKeyboardButton("📜 قوانین", callback_data="rules")
+    btn_about = types.InlineKeyboardButton("ℹ️ درباره ربات", callback_data="about")
+    
+    # چیدمان دکمه‌ها: دو تا بالا، دو تا پایین
+    markup.add(btn_prices, btn_refresh, btn_rules, btn_about)
     return markup
 
-def back_menu():
-    markup = types.InlineKeyboardMarkup()
-    markup.add(types.InlineKeyboardButton("🔙 بازگشت به منو", callback_data="back"))
-    return markup
+# ----------------- متن‌های ربات -----------------
+def get_rules_text():
+    return (
+        "📜 *قوانین ربات ( نمودار لحظه ای ارز های دیجیتال ) تستون به شرح زیر می باشد* ♨️\n\n"
+        "1- ربات هر 1 دقیقه یکبار بروزرسانی انجام می دهد و لیست را آپدیت می کند 🔁\n\n"
+        "2- تیم سازنده ( مدیریت ربات تستون ) هیچگونه مسئولیتی در مقابل فعالیت شما در بازار کریپتو یا ترید را ندارد چنانچه شما با در نظر گرفتن قیمت لحظه ای ارز در نمودار ربات ، فعالیتی را انجام دهید ، مسئولیت فعالیت شما به عهده خودتان می باشد 🔴\n\n"
+        "3- کاملا ربات در هر دقیقه نمودار دقیق رمز ارز ها را نشان می‌دهد و کاملا لحظه ای بر دقیقه می باشد 📊"
+    )
+
+def get_about_text():
+    return (
+        "ℹ️ *درباره ربات*\n\n"
+        "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CoinLore دریافت و نمایش می‌دهد.\n"
+        "برای مشاهده قیمت‌ها از دکمه‌های زیر استفاده کنید."
+    )
 
 @bot.message_handler(commands=['start', 'menu'])
 def start(message):
     text = (
         f"سلام {message.from_user.first_name} عزیز! 👋\n\n"
-        "به ربات قیمت ارز دیجیتال خوش آمدید.\n"
-        "برای مشاهده قیمت‌های لحظه‌ای از دکمه‌های زیر استفاده کنید:"
+        "به داشبورد ربات تستون خوش آمدید.\n"
+        "از دکمه‌های زیر برای ناوبری استفاده کنید:"
     )
-    bot.send_message(message.chat.id, text, reply_markup=main_menu())
+    bot.send_message(message.chat.id, text, parse_mode="Markdown", reply_markup=main_panel())
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
     if call.data == "crypto_prices":
-        msg = bot.send_message(call.message.chat.id, "⏳ در حال دریافت قیمت‌ها...")
-        price_text = build_price_message()
         bot.edit_message_text(
-            price_text,
-            chat_id=call.message.chat.id,
-            message_id=msg.message_id,
-            parse_mode="Markdown",
-            reply_markup=back_menu()
-        )
-        
-    # ----------------- بخش متن قوانین -----------------
-    elif call.data == "rules":
-        rules_text = """📜 *قوانین ربات ( نمودار لحظه ای ارز های دیجیتال ) تستون به شرح زیر می باشد* ♨️
-
-1- ربات هر 1 دقیقه یکبار بروزرسانی انجام می دهد و لیست را آپدیت می کند 🔁
-
-2- تیم سازنده ( مدیریت ربات تستون ) هیچگونه مسئولیتی در مقابل فعالیت شما در بازار کریپتو یا ترید را ندارد چنانچه شما با در نظر گرفتن قیمت لحظه ای ارز در نمودار ربات ، فعالیتی را انجام دهید ، مسئولیت فعالیت شما به عهده خودتان می باشد 🔴
-
-3- کاملا ربات در هر دقیقه نمودار دقیق رمز ارز ها را نشان می‌دهد و کاملا لحظه ای بر دقیقه می باشد 📊"""
-        
-        bot.edit_message_text(
-            rules_text,
+            build_price_message(),
             chat_id=call.message.chat.id,
             message_id=call.message.message_id,
             parse_mode="Markdown",
-            reply_markup=back_menu()
+            reply_markup=main_panel()
         )
-
+        
     elif call.data == "refresh_crypto":
         global last_fetch_time
         last_fetch_time = 0 
-        msg = bot.send_message(call.message.chat.id, "🔄 در حال به‌روزرسانی...")
-        price_text = build_price_message()
         bot.edit_message_text(
-            price_text,
+            build_price_message(),
             chat_id=call.message.chat.id,
-            message_id=msg.message_id,
+            message_id=call.message.message_id,
             parse_mode="Markdown",
-            reply_markup=back_menu()
+            reply_markup=main_panel()
         )
+        
+    elif call.data == "rules":
+        bot.edit_message_text(
+            get_rules_text(),
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            parse_mode="Markdown",
+            reply_markup=main_panel()
+        )
+        
     elif call.data == "about":
-        about_text = (
-            "ℹ️ *درباره این ربات*\n\n"
-            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را نمایش می‌دهد."
-        )
         bot.edit_message_text(
-            about_text,
+            get_about_text(),
             chat_id=call.message.chat.id,
             message_id=call.message.message_id,
             parse_mode="Markdown",
-            reply_markup=back_menu()
+            reply_markup=main_panel()
         )
-    elif call.data == "back":
-        bot.edit_message_text(
-            "📋 منوی اصلی:",
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            reply_markup=main_menu()
-        )
+        
     bot.answer_callback_query(call.id)
 
 @bot.message_handler(func=lambda m: True)
 def fallback(message):
-    bot.reply_to(message, "از منوی زیر استفاده کنید 😊\n/menu")
+    bot.reply_to(message, "برای استفاده از ربات، دستور /start را بزنید 😊")
 
 keep_alive()
-print("✅ ربات با دکمه قوانین روشن شد...")
+print("✅ ربات با پنل چند دکمه‌ای روشن شد...")
 bot.infinity_polling()
