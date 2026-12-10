@@ -8,7 +8,6 @@ import time
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-# شناسه‌های CoinLore برای ۱۰ ارز مهم
 COINS = {
     "90": "BTC",
     "80": "ETH",
@@ -98,10 +97,12 @@ def build_price_message():
     message += "🕒 _منبع: CoinLore_"
     return message
 
+# ----------------- منوی اصلی -----------------
 def main_menu():
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(
         types.InlineKeyboardButton("💰 قیمت لحظه‌ای ارزها", callback_data="crypto_prices"),
+        types.InlineKeyboardButton("📜 قوانین", callback_data="rules"),
         types.InlineKeyboardButton("🔄 به‌روزرسانی قیمت‌ها", callback_data="refresh_crypto"),
         types.InlineKeyboardButton("ℹ️ درباره ربات", callback_data="about"),
     )
@@ -133,6 +134,25 @@ def callback(call):
             parse_mode="Markdown",
             reply_markup=back_menu()
         )
+        
+    # ----------------- بخش متن قوانین -----------------
+    elif call.data == "rules":
+        rules_text = """📜 *قوانین ربات ( نمودار لحظه ای ارز های دیجیتال ) تستون به شرح زیر می باشد* ♨️
+
+1- ربات هر 1 دقیقه یکبار بروزرسانی انجام می دهد و لیست را آپدیت می کند 🔁
+
+2- تیم سازنده ( مدیریت ربات تستون ) هیچگونه مسئولیتی در مقابل فعالیت شما در بازار کریپتو یا ترید را ندارد چنانچه شما با در نظر گرفتن قیمت لحظه ای ارز در نمودار ربات ، فعالیتی را انجام دهید ، مسئولیت فعالیت شما به عهده خودتان می باشد 🔴
+
+3- کاملا ربات در هر دقیقه نمودار دقیق رمز ارز ها را نشان می‌دهد و کاملا لحظه ای بر دقیقه می باشد 📊"""
+        
+        bot.edit_message_text(
+            rules_text,
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            parse_mode="Markdown",
+            reply_markup=back_menu()
+        )
+
     elif call.data == "refresh_crypto":
         global last_fetch_time
         last_fetch_time = 0 
@@ -148,7 +168,7 @@ def callback(call):
     elif call.data == "about":
         about_text = (
             "ℹ️ *درباره این ربات*\n\n"
-            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CoinLore دریافت و نمایش می‌دهد."
+            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را نمایش می‌دهد."
         )
         bot.edit_message_text(
             about_text,
@@ -171,5 +191,5 @@ def fallback(message):
     bot.reply_to(message, "از منوی زیر استفاده کنید 😊\n/menu")
 
 keep_alive()
-print("✅ ربات قیمت ارز دیجیتال روشن شد...")
+print("✅ ربات با دکمه قوانین روشن شد...")
 bot.infinity_polling()
