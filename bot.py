@@ -8,18 +8,18 @@ import time
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-# دیکشنری ۱۰ ارز مهم
+# ۱۰ ارز مهم از صرافی Binance
 COINS = {
-    "bitcoin": "BTC",
-    "ethereum": "ETH",
-    "tether": "USDT",
-    "binancecoin": "BNB",
-    "solana": "SOL",
-    "ripple": "XRP",
-    "usd-coin": "USDC",
-    "cardano": "ADA",
-    "dogecoin": "DOGE",
-    "tron": "TRX"
+    "BTCUSDT": "BTC",
+    "ETHUSDT": "ETH",
+    "BNBUSDT": "BNB",
+    "SOLUSDT": "SOL",
+    "XRPUSDT": "XRP",
+    "ADAUSDT": "ADA",
+    "DOGEUSDT": "DOGE",
+    "TRXUSDT": "TRX",
+    "DOTUSDT": "DOT",
+    "LTCUSDT": "LTC"
 }
 
 # تنظیمات حافظه موقت (کش)
@@ -35,18 +35,26 @@ def get_crypto_prices():
     if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
         return cached_data
         
-    # در غیر این صورت، درخواست جدید بفرست
-    ids = ",".join(COINS.keys())
-    url = f"https://api.coingecko.com/api/v3/simple/price?ids={ids}&vs_currencies=usd&include_24hr_change=true&include_market_cap=true"
+    url = "https://api.binance.com/api/v3/ticker/24hr"
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
         
-        # ذخیره در حافظه
-        cached_data = data
+        # فیلتر کردن ارزهای مورد نظر
+        result = {}
+        for item in data:
+            symbol = item['symbol']
+            if symbol in COINS:
+                result[symbol] = {
+                    'usd': float(item['lastPrice']),
+                    'usd_24h_change': float(item['priceChangePercent']),
+                    'usd_market_cap': float(item['quoteVolume'])
+                }
+        
+        cached_data = result
         last_fetch_time = current_time
-        return data
+        return result
     except Exception as e:
         print(f"API Error: {e}")
         return cached_data 
@@ -57,11 +65,11 @@ def build_price_message():
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
 
     message = "📊 *قیمت لحظه‌ای ارزهای دیجیتال (دلار)*\n\n"
-    for coin_id, symbol in COINS.items():
-        if coin_id in data:
-            price = data[coin_id]['usd']
-            change = data[coin_id].get('usd_24h_change', 0)
-            market_cap = data[coin_id].get('usd_market_cap', 0)
+    for symbol_id, symbol in COINS.items():
+        if symbol_id in data:
+            price = data[symbol_id]['usd']
+            change = data[symbol_id]['usd_24h_change']
+            market_cap = data[symbol_id]['usd_market_cap']
             
             if change > 0:
                 change_icon = "🟢"
@@ -88,9 +96,9 @@ def build_price_message():
             message += (
                 f"*{symbol}* | {price_str}\n"
                 f"   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n"
-                f"   مارکت‌کپ: {mcap_str}\n\n"
+                f"   حجم معاملات: {mcap_str}\n\n"
             )
-    message += "🕒 _منبع: CoinGecko_"
+    message += "🕒 _منبع: Binance_"
     return message
 
 def main_menu():
@@ -143,7 +151,7 @@ def callback(call):
     elif call.data == "about":
         about_text = (
             "ℹ️ *درباره این ربات*\n\n"
-            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CoinGecko دریافت و نمایش می‌دهد."
+            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از Binance دریافت و نمایش می‌دهد."
         )
         bot.edit_message_text(
             about_text,
