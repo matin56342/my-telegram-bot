@@ -8,7 +8,19 @@ import time
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-COINS = ["BTC", "ETH", "BNB", "SOL", "XRP", "ADA", "DOGE", "TRX", "DOT", "LTC"]
+# شناسه‌های CoinLore برای ۱۰ ارز مهم
+COINS = {
+    "90": "BTC",
+    "80": "ETH",
+    "2710": "BNB",
+    "48543": "SOL",
+    "58": "XRP",
+    "257": "ADA",
+    "2": "DOGE",
+    "2713": "TRX",
+    "41553": "DOT",
+    "1": "LTC"
+}
 
 CACHE_DURATION = 60
 cached_data = None
@@ -21,40 +33,38 @@ def get_crypto_prices():
     if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
         return cached_data
         
-    symbols = ",".join(COINS)
-    url = f"https://min-api.cryptocompare.com/data/pricemultifull?fsyms={symbols}&tsyms=USD"
-    
-    # این هدر باعث میشه سرور فکر کنه ما با مرورگر کروم وصل شدیم و ما رو بلاک نکنه
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
-    }
+    ids = ",".join(COINS.keys())
+    url = f"https://api.coinlore.net/api/ticker/?id={ids}"
     
     try:
-        response = requests.get(url, headers=headers, timeout=10)
+        response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
         
-        cached_data = data
+        result = {}
+        for item in data:
+            result[item['id']] = item
+            
+        cached_data = result
         last_fetch_time = current_time
-        return data
+        return result
     except Exception as e:
         print(f"API Error: {e}")
         return cached_data 
 
 def build_price_message():
     data = get_crypto_prices()
-    if not data or 'RAW' not in data:
+    if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
 
     message = "📊 *قیمت لحظه‌ای ارزهای دیجیتال (دلار)*\n\n"
-    raw_data = data['RAW']
     
-    for symbol in COINS:
-        if symbol in raw_data and 'USD' in raw_data[symbol]:
-            item = raw_data[symbol]['USD']
-            price = item['PRICE']
-            change = item['CHANGEPCT24HOUR']
-            market_cap = item['MKTCAP']
+    for coin_id, symbol in COINS.items():
+        if coin_id in data:
+            item = data[coin_id]
+            price = float(item['price_usd'])
+            change = float(item['percent_change_24h'])
+            market_cap = float(item['market_cap_usd'])
             
             if change > 0:
                 change_icon = "🟢"
@@ -75,15 +85,17 @@ def build_price_message():
                 
             if market_cap >= 1_000_000_000:
                 mcap_str = f"${market_cap/1_000_000_000:.1f}B"
-            else:
+            elif market_cap >= 1_000_000:
                 mcap_str = f"${market_cap/1_000_000:.0f}M"
+            else:
+                mcap_str = f"${market_cap:,.0f}"
                 
             message += (
                 f"*{symbol}* | {price_str}\n"
                 f"   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n"
                 f"   مارکت‌کپ: {mcap_str}\n\n"
             )
-    message += "🕒 _منبع: CryptoCompare_"
+    message += "🕒 _منبع: CoinLore_"
     return message
 
 def main_menu():
@@ -136,7 +148,7 @@ def callback(call):
     elif call.data == "about":
         about_text = (
             "ℹ️ *درباره این ربات*\n\n"
-            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را دریافت و نمایش می‌دهد."
+            "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CoinLore دریافت و نمایش می‌دهد."
         )
         bot.edit_message_text(
             about_text,
