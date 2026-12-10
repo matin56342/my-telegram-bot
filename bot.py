@@ -4,6 +4,7 @@ from keep_alive import keep_alive
 import os
 import requests
 import time
+from datetime import datetime
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
@@ -52,6 +53,7 @@ def get_crypto_prices():
         return cached_data 
 
 def build_price_message():
+    global last_fetch_time
     data = get_crypto_prices()
     if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
@@ -94,7 +96,16 @@ def build_price_message():
                 f"   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n"
                 f"   مارکت‌کپ: {mcap_str}\n\n"
             )
-    message += "🕒 _منبع: CoinLore_"
+            
+    # اضافه کردن ساعت و تاریخ آخرین آپدیت
+    if last_fetch_time > 0:
+        time_str = datetime.fromtimestamp(last_fetch_time).strftime('%Y-%m-%d %H:%M:%S')
+    else:
+        time_str = "نامشخص"
+        
+    message += f"🕒 _آخرین بروزرسانی: {time_str}_\n"
+    message += "🌐 _منبع: CoinLore_"
+    
     return message
 
 # ----------------- ساخت پنل شیشه‌ای (۴ دکمه) -----------------
@@ -105,7 +116,6 @@ def main_panel():
     btn_rules = types.InlineKeyboardButton("📜 قوانین", callback_data="rules")
     btn_about = types.InlineKeyboardButton("ℹ️ درباره ربات", callback_data="about")
     
-    # چیدمان دکمه‌ها: دو تا بالا، دو تا پایین
     markup.add(btn_prices, btn_refresh, btn_rules, btn_about)
     return markup
 
@@ -119,10 +129,11 @@ def get_rules_text():
     )
 
 def get_about_text():
+    # متن جدید درباره ما که فرستادی
     return (
         "ℹ️ *درباره ربات*\n\n"
-        "این ربات قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر را از CoinLore دریافت و نمایش می‌دهد.\n"
-        "برای مشاهده قیمت‌ها از دکمه‌های زیر استفاده کنید."
+        "تیم ما متشکل از ابتدایی ترین ابزار ها می باشد ، این ربات پروژه ای برنامه ریزی شده برای نشان دادن لحظه ای قیمت کریپتو و بازار ارز می باشد ، تمامی عوامل و سرور ها 24 ساعته روی سیستم تمرکز دارند ، الویت سازنده در این ربات افزایش دقت در نمودار ارزها می باشد 🌀\n\n"
+        "از تمامی کاربران تشکر میکنیم که تستون بات را انتخاب کردند 🌀"
     )
 
 @bot.message_handler(commands=['start', 'menu'])
@@ -147,7 +158,7 @@ def callback(call):
         
     elif call.data == "refresh_crypto":
         global last_fetch_time
-        last_fetch_time = 0 
+        last_fetch_time = 0  # صفر کردن زمان برای اجبار به دریافت جدید
         bot.edit_message_text(
             build_price_message(),
             chat_id=call.message.chat.id,
@@ -181,5 +192,5 @@ def fallback(message):
     bot.reply_to(message, "برای استفاده از ربات، دستور /start را بزنید 😊")
 
 keep_alive()
-print("✅ ربات با پنل چند دکمه‌ای روشن شد...")
+print("✅ ربات با پنل جدید و زمان آپدیت روشن شد...")
 bot.infinity_polling()
