@@ -13,14 +13,19 @@ import threading
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
+# 👇 آیدی کانال‌ها
 CHANNEL_USERNAME = "@testhon_arz" 
 AUTO_POST_CHANNEL = "@testhon_arz" 
 
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "Spider_ff1"
 
+# 👇 لینک مستقیم عکس خوش‌آمدگویی (عکس رو توی سایت آپلود کن و لینکش رو اینجا بذار)
+WELCOME_IMAGE_URL = "https://i.ibb.co/your-image-link.jpg" # ⚠️ این خط را حتماً تغییر بده
+
 BOT_USERNAME = "" 
 
+# 👇 لیست دقیقاً ۱۱ ارز (شیبا و آوالانچ حذف شدند تا همیشه همه نمایش داده شوند)
 COINS = {
     "90": {"sym": "BTC", "fa": "بیت کوین"},
     "80": {"sym": "ETH", "fa": "اتریوم"},
@@ -32,8 +37,6 @@ COINS = {
     "2713": {"sym": "TRX", "fa": "ترون"},
     "41553": {"sym": "DOT", "fa": "پولکادات"},
     "1": {"sym": "LTC", "fa": "لایت کوین"},
-    "27500": {"sym": "SHIB", "fa": "شیبا"},
-    "44883": {"sym": "AVAX", "fa": "آوالانچ"},
     "44097": {"sym": "LINK", "fa": "چین لینک"}
 }
 
@@ -57,6 +60,7 @@ def save_data(data):
 
 db = load_data()
 
+# ----------------- توابع دریافت قیمت -----------------
 def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
@@ -87,7 +91,9 @@ def build_price_message():
     data = get_crypto_prices()
     if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
-    message = "📊 <b>قیمت لحظه‌ای ۱۳ ارز دیجیتال برتر (دلار)</b>\n\n"
+    
+    # متن به 11 ارز تغییر کرد
+    message = "📊 <b>قیمت لحظه‌ای ۱۱ ارز دیجیتال برتر (دلار)</b>\n\n"
     for coin_id, info in COINS.items():
         if coin_id in data:
             item = data[coin_id]
@@ -115,27 +121,74 @@ def build_price_message():
         
     return message
 
+# ----------------- تابع پیدا کردن داغ‌ترین ارز -----------------
+def build_hot_coin_message():
+    data = get_crypto_prices()
+    if not data: return "⚠️ دیتایی برای تحلیل وجود ندارد."
+    
+    hottest = None
+    max_change = -999
+    
+    for coin_id, info in COINS.items():
+        if coin_id in data:
+            try:
+                change = float(data[coin_id]['percent_change_24h'])
+                if change > max_change:
+                    max_change = change
+                    price = float(data[coin_id]['price_usd'])
+                    hottest = {
+                        "fa": info['fa'], "sym": info['sym'], 
+                        "price": price, "change": change
+                    }
+            except: continue
+            
+    if not hottest: return "⚠️ ارزی برای نمایش پیدا نشد."
+    
+    msg = (
+        f"🔥 <b>داغ‌ترین ارز بازار در یک ساعت گذشته</b> 🔥\n\n"
+        f"🚀 ارز: <b>{hottest['fa']} ({hottest['sym']})</b>\n"
+        f"💵 قیمت لحظه‌ای: <b>${hottest['price']:,.4f}</b>\n"
+        f"📈 رشد ۲۴ ساعته: <b>{hottest['change']:.2f}%</b> 🟢\n\n"
+    )
+    
+    if BOT_USERNAME:
+        msg += f"👉 <a href='https://t.me/{BOT_USERNAME}'><b>ورود به ربات برای خرید و تبدیل</b></a>"
+        
+    return msg
+
+# ----------------- تابع ارسال خودکار به کانال -----------------
 def auto_post_prices():
     global BOT_USERNAME
     print(f"🔄 سیستم ارسال خودکار به کانال {AUTO_POST_CHANNEL} فعال شد...")
     
-    # تلاش برای گرفتن یوزرنیم ربات در پس‌زمینه (بدون کرش کردن ربات)
     try:
         if not BOT_USERNAME:
             BOT_USERNAME = bot.get_me().username
-    except:
-        pass
+    except: pass
 
+    minute_counter = 0
+    
     while True:
         try:
+            # 1. ارسال لیست قیمت‌ها (هر دقیقه)
             msg_text = build_price_message()
             bot.send_message(AUTO_POST_CHANNEL, msg_text, parse_mode="HTML", disable_web_page_preview=True)
-            print(f"✅ پیام خودکار در کانال ارسال شد. ({datetime.now().strftime('%H:%M:%S')})")
+            
+            # 2. ارسال داغ‌ترین ارز (هر 60 دقیقه)
+            minute_counter += 1
+            if minute_counter >= 60:
+                hot_msg = build_hot_coin_message()
+                bot.send_message(AUTO_POST_CHANNEL, hot_msg, parse_mode="HTML", disable_web_page_preview=True)
+                print(f"🔥 پیام داغ‌ترین ارز در کانال ارسال شد.")
+                minute_counter = 0 # ریست کردن تایمر
+                
+            print(f"✅ پیام لیست قیمت در کانال ارسال شد. ({datetime.now().strftime('%H:%M:%S')})")
         except Exception as e:
             print(f"❌ خطا در ارسال خودکار به کانال: {e}")
             
         time.sleep(60)
 
+# ----------------- متن‌ها و پنل‌ها -----------------
 def get_rules_text():
     return (
         "📜 <b>قوانین ربات ( نمودار لحظه ای ارز های دیجیتال ) تستون به شرح زیر می باشد</b> ♨️\n\n"
@@ -153,10 +206,18 @@ def get_about_text():
 
 def main_panel(user_id):
     markup = types.InlineKeyboardMarkup(row_width=2)
+    
+    # دکمه‌های ردیف اول
     markup.add(
         types.InlineKeyboardButton("💰 قیمت لحظه‌ای", callback_data="crypto_prices"),
-        types.InlineKeyboardButton("🔄 به‌روزرسانی", callback_data="refresh_crypto"),
-        types.InlineKeyboardButton("💱 تبدیل", callback_data="convert_menu"),
+        types.InlineKeyboardButton("🔄 به‌روزرسانی", callback_data="refresh_crypto")
+    )
+    
+    # 👇 دکمه تبدیل (پررنگ و تمام عرض)
+    markup.row(types.InlineKeyboardButton("🔥💱 تبدیل لحظه‌ای به تومان 💱🔥", callback_data="convert_menu"))
+    
+    # دکمه‌های ردیف سوم به بعد
+    markup.add(
         types.InlineKeyboardButton("🎁 جایزه", callback_data="referral_menu"),
         types.InlineKeyboardButton("📊 Market Index", callback_data="market_index"),
         types.InlineKeyboardButton("📜 قوانین", callback_data="rules"),
@@ -164,6 +225,7 @@ def main_panel(user_id):
         types.InlineKeyboardButton("📞 ارتباط با پشتیبانی", callback_data="support"),
         types.InlineKeyboardButton("📢 تبلیغات", callback_data="advertise")
     )
+    
     if user_id == ADMIN_USER_ID:
         markup.add(types.InlineKeyboardButton("📣 ارسال پیام همگانی", callback_data="admin_broadcast"))
         markup.add(types.InlineKeyboardButton("📊 آمار کاربران", callback_data="admin_stats"))
@@ -197,6 +259,7 @@ def send_join_warning(chat_id):
     text = "⚠️ برای بهره‌مندی از قابلیت‌های ربات، ابتدا باید در کانال زیر عضو شوید.\n\nپس از عضویت، روی دکمه «✅ عضو شدم» بزنید."
     bot.send_message(chat_id, text, reply_markup=markup)
 
+# ----------------- هندلرهای اصلی -----------------
 @bot.message_handler(commands=['start', 'menu'])
 def start(message):
     user_id = message.from_user.id
@@ -223,8 +286,24 @@ def start(message):
         send_join_warning(message.chat.id)
         return
         
-    text = f"سلام {message.from_user.first_name} عزیز! 👋\n\nبه داشبورد ربات تستون خوش آمدید."
-    bot.send_message(message.chat.id, text, reply_markup=main_panel(user_id))
+    # متن خوش‌آمدگویی همراه با عکس
+    welcome_caption = (
+        f"سلام {message.from_user.first_name} عزیز! 👋\n\n"
+        "به دنیای <b>تستون</b> خوش آمدی! 🚀\n"
+        "دستیار هوشمند و لحظه‌ای بازار کریپتو در خدمت شماست.\n\n"
+        "از منوی زیر برای ناوبری استفاده کن:"
+    )
+    
+    try:
+        bot.send_photo(
+            chat_id=message.chat.id,
+            photo=WELCOME_IMAGE_URL,
+            caption=welcome_caption,
+            parse_mode="HTML",
+            reply_markup=main_panel(user_id)
+        )
+    except Exception as e:
+        bot.send_message(message.chat.id, welcome_caption, parse_mode="HTML", reply_markup=main_panel(user_id))
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
@@ -355,7 +434,11 @@ def callback(call):
 
         elif call.data == "back_to_main":
             if user_id in user_states: del user_states[user_id]
-            bot.edit_message_text("📋 <b>منوی اصلی:</b>", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id))
+            try:
+                bot.delete_message(call.message.chat.id, call.message.message_id)
+                start(call.message)
+            except:
+                bot.send_message(call.message.chat.id, "📋 منوی اصلی:", reply_markup=main_panel(user_id))
             
     except Exception as e:
         print(f"Callback Error: {e}")
