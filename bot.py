@@ -12,7 +12,7 @@ bot = telebot.TeleBot(TOKEN)
 CHANNEL_USERNAME = "@testhon_channel" 
 ADMIN_USERNAME = "Spider_ff1"
 
-# لیست اصلاح شده به ۱۳ ارز
+# لیست ۱۳ ارز
 COINS = {
     "90": "BTC", "80": "ETH", "2710": "BNB", "48543": "SOL", "58": "XRP", 
     "257": "ADA", "2": "DOGE", "2713": "TRX", "41553": "DOT", "1": "LTC",
@@ -22,9 +22,6 @@ COINS = {
 CACHE_DURATION = 60
 cached_data = None
 last_fetch_time = 0
-
-user_states = {}
-admin_reply_state = {}
 
 # ----------------- توابع دریافت قیمت -----------------
 def get_crypto_prices():
@@ -174,13 +171,6 @@ def callback(call):
         bot.answer_callback_query(call.id, "⚠️ لطفاً ابتدا در کانال عضو شوید.", show_alert=True)
         return
 
-    if call.data.startswith("reply_"):
-        target_user_id = int(call.data.split("_")[1])
-        admin_reply_state[call.from_user.id] = target_user_id
-        bot.send_message(call.from_user.id, "لطفاً پاسخ خود را برای این کاربر بنویسید:")
-        bot.answer_callback_query(call.id)
-        return
-
     if call.data in ["crypto_prices", "refresh_crypto"]:
         bot.answer_callback_query(call.id, "⏳ در حال دریافت اطلاعات از سرور...")
 
@@ -211,12 +201,16 @@ def callback(call):
             )
             bot.edit_message_text(adv_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=sub_panel())
 
+        # ----------------- بخش جدید پشتیبانی -----------------
         elif call.data == "support":
-            user_states[call.from_user.id] = 'waiting_for_support'
-            bot.edit_message_text("📞 <b>ارتباط با پشتیبانی</b>\n\nلطفاً پیام خود را بنویسید. پیام شما به صورت ناشناس برای مدیریت ارسال می‌شود.", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=sub_panel())
+            support_text = (
+                "📞 <b>ارتباط با پشتیبانی</b>\n\n"
+                "برای ارتباط با پشتیبانی لطفاً با آیدی زیر ارتباط برقرار کنید .\n\n"
+                f"👤 @{ADMIN_USERNAME}"
+            )
+            bot.edit_message_text(support_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=sub_panel())
             
         elif call.data == "back_to_main":
-            if call.from_user.id in user_states: del user_states[call.from_user.id]
             bot.edit_message_text("📋 <b>منوی اصلی:</b>", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel())
             
     except Exception as e:
@@ -224,46 +218,7 @@ def callback(call):
 
 @bot.message_handler(func=lambda m: True)
 def fallback(message):
-    user_id = message.from_user.id
-
-    if user_id in admin_reply_state:
-        target_user = admin_reply_state[user_id]
-        try:
-            bot.send_message(target_user, f"📩 <b>پاسخ پشتیبانی:</b>\n\n{message.text}", parse_mode="HTML")
-            bot.reply_to(message, "✅ پاسخ شما با موفقیت برای کاربر ارسال شد.")
-        except Exception:
-            bot.reply_to(message, "❌ خطا در ارسال پیام به کاربر.")
-        del admin_reply_state[user_id]
-        return
-
-    if user_id in user_states and user_states[user_id] == 'waiting_for_support':
-        try:
-            markup = types.InlineKeyboardMarkup()
-            markup.add(types.InlineKeyboardButton("پاسخ", callback_data=f"reply_{user_id}"))
-            
-            admin_msg = (
-                f"📩 <b>پیام جدید از پشتیبانی</b>\n\n"
-                f"👤 نام: {message.from_user.first_name}\n"
-                f"🆔 آیدی: <code>{user_id}</code>\n"
-                f"🔗 یوزرنیم: @{message.from_user.username if message.from_user.username else 'ندارد'}\n\n"
-                f"💬 متن پیام:\n{message.text}"
-            )
-            # تلاش برای ارسال به ادمین
-            bot.send_message(f"@{ADMIN_USERNAME}", admin_msg, parse_mode="HTML", reply_markup=markup)
-            bot.reply_to(message, "✅ پیام شما ارسال شد. به زودی پاسخ داده می‌شود.", reply_markup=main_panel())
-            
-        except Exception as e:
-            error_msg = str(e)
-            print(f"Support Error: {error_msg}")
-            if "bot can't initiate conversation with a user" in error_msg:
-                bot.reply_to(message, "❌ مدیر ربات هنوز ربات را استارت نکرده است (روی /start کلیک نکرده).", reply_markup=main_panel())
-            else:
-                bot.reply_to(message, f"❌ متأسفانه در ارسال پیام خطایی رخ داد.", reply_markup=main_panel())
-            
-        del user_states[user_id]
-        return
-
-    if not is_user_member(user_id):
+    if not is_user_member(message.from_user.id):
         send_join_warning(message.chat.id)
     else:
         bot.reply_to(message, "برای استفاده از ربات، از دکمه‌های ربات استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel())
