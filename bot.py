@@ -14,15 +14,14 @@ TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
 # ----------------- تنظیمات کانال‌ها -----------------
-# کانال جوین اجباری
 CHANNEL_USERNAME = "@testhon_arz" 
-
-# کانالی که قیمت‌ها به صورت خودکار در آن ارسال می‌شود
 AUTO_POST_CHANNEL = "@testhon_arz" 
 
-# آیدی عددی و یوزرنیم ادمین
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "Spider_ff1"
+
+# متغیر برای ذخیره یوزرنیم ربات
+BOT_USERNAME = "" 
 
 COINS = {
     "90": {"sym": "BTC", "fa": "بیت کوین"},
@@ -67,7 +66,6 @@ def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
     
-    # برای ارسال خودکار همیشه دیتای تازه بگیرد
     ids = ",".join(COINS.keys())
     url = f"https://api.coinlore.net/api/ticker/?id={ids}"
     try:
@@ -90,7 +88,7 @@ def get_toman_price():
         return 60000
 
 def build_price_message():
-    global last_fetch_time
+    global last_fetch_time, BOT_USERNAME
     data = get_crypto_prices()
     if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
@@ -113,8 +111,14 @@ def build_price_message():
             elif market_cap >= 1_000_000: mcap_str = f"${market_cap/1_000_000:.0f}M"
             else: mcap_str = f"${market_cap:,.0f}"
             message += f"<b>{info['sym']}</b> | {price_str}\n   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n   مارکت‌کپ: {mcap_str}\n\n"
+            
     time_str = datetime.fromtimestamp(last_fetch_time).strftime('%Y-%m-%d %H:%M:%S') if last_fetch_time > 0 else "نامشخص"
     message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore</i>"
+    
+    # اضافه کردن لینک ربات به انتهای پیام
+    if BOT_USERNAME:
+        message += f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'><b>ورود به ربات</b></a>"
+        
     return message
 
 # ----------------- تابع ارسال خودکار به کانال -----------------
@@ -282,7 +286,7 @@ def callback(call):
             if call.data == "refresh_crypto": last_fetch_time = 0 
             msg_text = build_price_message()
             try:
-                bot.edit_message_text(msg_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id))
+                bot.edit_message_text(msg_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id), disable_web_page_preview=True)
             except Exception as e:
                 if "message is not modified" not in str(e): pass
             
@@ -415,7 +419,11 @@ def fallback(message):
 
 # ----------------- شروع ربات -----------------
 if __name__ == '__main__':
+    # دریافت یوزرنیم ربات قبل از شروع
+    me = bot.get_me()
+    BOT_USERNAME = me.username
+    
     keep_alive()
     threading.Thread(target=auto_post_prices, daemon=True).start()
-    print("✅ ربات با سیستم ارسال خودکار به کانال @testhon_arz روشن شد...")
+    print(f"✅ ربات روشن شد... لینک ربات: @{BOT_USERNAME}")
     bot.infinity_polling()
