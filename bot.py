@@ -26,18 +26,18 @@ WELCOME_IMAGE_URL = "https://i.ibb.co/your-image-link.jpg"
 
 BOT_USERNAME = "" 
 
-# 👇 لیست دقیقاً ۱۰ ارز (توجه ویژه به ترون و تون کوین)
+# 👇 لیست ۱۰ ارز (با نمادهای استاندارد برای API جدید)
 COINS = {
-    "90": {"sym": "BTC", "fa": "بیت کوین"},
-    "80": {"sym": "ETH", "fa": "اتریوم"},
-    "2710": {"sym": "BNB", "fa": "بایننس"},
-    "48543": {"sym": "SOL", "fa": "سولانا"},
-    "58": {"sym": "XRP", "fa": "ریپل"},
-    "2": {"sym": "DOGE", "fa": "دوج کوین"},
-    "257": {"sym": "ADA", "fa": "کاردانو"},
-    "44097": {"sym": "LINK", "fa": "چین لینک"},
-    "2713": {"sym": "TRX", "fa": "ترون"},
-    "43770": {"sym": "TON", "fa": "تون کوین"}
+    "BTC": {"sym": "BTC", "fa": "بیت کوین"},
+    "ETH": {"sym": "ETH", "fa": "اتریوم"},
+    "BNB": {"sym": "BNB", "fa": "بایننس"},
+    "SOL": {"sym": "SOL", "fa": "سولانا"},
+    "XRP": {"sym": "XRP", "fa": "ریپل"},
+    "DOGE": {"sym": "DOGE", "fa": "دوج کوین"},
+    "ADA": {"sym": "ADA", "fa": "کاردانو"},
+    "LINK": {"sym": "LINK", "fa": "چین لینک"},
+    "TRX": {"sym": "TRX", "fa": "ترون"},
+    "TON": {"sym": "TON", "fa": "تون کوین"}
 }
 
 # اتصال به دیتابیس
@@ -64,16 +64,18 @@ def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
     if cached_data and (current_time - last_fetch_time < CACHE_DURATION): return cached_data
-    ids = ",".join(COINS.keys())
-    url = f"https://api.coinlore.net/api/ticker/?id={ids}"
+    
+    symbols = ",".join(COINS.keys())
+    url = f"https://min-api.cryptocompare.com/data/pricemultifull?fsyms={symbols}&tsyms=USD"
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
-        result = {item['id']: item for item in data}
-        cached_data = result
-        last_fetch_time = current_time
-        return result
+        if 'RAW' in data:
+            cached_data = data['RAW']
+            last_fetch_time = current_time
+            return cached_data
+        return cached_data
     except: return cached_data 
 
 def get_toman_price():
@@ -97,14 +99,14 @@ def get_gold_price():
     current_time = time.time()
     if cached_gold_price and (current_time - last_gold_time < 300): return cached_gold_price
     try:
-        # دریافت قیمت طلای 18 عیار از TGJU
-        res = requests.get("https://api.tgju.org/v1/market/indicator/summary-table-data/geram18", timeout=5).json()
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+        res = requests.get("https://api.tgju.org/v1/market/indicator/summary-table-data/geram18", headers=headers, timeout=5).json()
         price = float(res['data'][0]['value'].replace(',', ''))
         cached_gold_price = price
         last_gold_time = current_time
         return price
     except:
-        return None
+        return 3500000 # قیمت پیش‌فرض در صورت قطعی سایت
 
 def build_price_message():
     global last_fetch_time, BOT_USERNAME
@@ -116,14 +118,13 @@ def build_price_message():
     
     message = "📊 <b>قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر (دلار)</b>\n\n"
     
-    # دقیقاً هر 10 ارز چک میشن
-    for coin_id, info in COINS.items():
-        if coin_id in data:
-            item = data[coin_id]
+    for sym, info in COINS.items():
+        if sym in data and 'USD' in data[sym]:
+            item = data[sym]['USD']
             try:
-                price = float(item['price_usd']) if item['price_usd'] else 0.0
-                change = float(item['percent_change_24h']) if item['percent_change_24h'] else 0.0
-                market_cap = float(item['market_cap_usd']) if item['market_cap_usd'] else 0.0
+                price = float(item['PRICE'])
+                change = float(item['CHANGEPCT24HOUR'])
+                market_cap = float(item['MKTCAP'])
             except: continue
             
             if change > 0: change_icon = "🟢"; sign = "+"
@@ -138,22 +139,18 @@ def build_price_message():
             elif market_cap >= 1_000_000: mcap_str = f"${market_cap/1_000_000:.0f}M"
             else: mcap_str = f"${market_cap:,.0f}"
             
-            message += f"<b>{info['sym']}</b> | {price_str}\n   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n   مارکت‌کپ: {mcap_str}\n\n"
+            message += f"<b>{sym}</b> | {price_str}\n   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n   مارکت‌کپ: {mcap_str}\n\n"
         else:
-            # اگر API ارز رو برنگردوند، باز هم توی لیست نوشته میشه تا تعداد کم نشه
-            message += f"<b>{info['sym']}</b> | در حال دریافت...\n\n"
+            message += f"<b>{sym}</b> | در حال دریافت...\n\n"
 
-    # اضافه کردن دلار و طلا به انتهای پیام
+    # اضافه کردن دلار و طلا
     message += "➖➖➖➖➖➖➖➖\n"
     message += f"💵 <b>دلار آمریکا</b> | {usd_rate:,.0f} تومان\n"
-    if gold_rate:
-        message += f"🥇 <b>طلای ۱۸ عیار (گرم)</b> | {gold_rate:,.0f} تومان\n"
-    else:
-        message += f"🥇 <b>طلای ۱۸ عیار (گرم)</b> | نامشخص\n"
+    message += f"🥇 <b>طلای ۱۸ عیار (گرم)</b> | {gold_rate:,.0f} تومان\n"
     message += "➖➖➖➖➖➖➖➖\n\n"
 
     time_str = datetime.fromtimestamp(last_fetch_time).strftime('%H:%M:%S') if last_fetch_time > 0 else "نامشخص"
-    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore, Wallex, TGJU</i>"
+    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CryptoCompare, Wallex, TGJU</i>"
     if BOT_USERNAME: message += f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'><b>ورود به ربات</b></a>"
     return message
 
@@ -161,13 +158,13 @@ def build_hot_coin_message():
     data = get_crypto_prices()
     if not data: return "⚠️ دیتایی نیست."
     hottest = None; max_change = -999
-    for coin_id, info in COINS.items():
-        if coin_id in data:
+    for sym, info in COINS.items():
+        if sym in data and 'USD' in data[sym]:
             try:
-                change = float(data[coin_id]['percent_change_24h'])
+                change = float(data[sym]['USD']['CHANGEPCT24HOUR'])
                 if change > max_change:
                     max_change = change
-                    hottest = {"fa": info['fa'], "sym": info['sym'], "price": float(data[coin_id]['price_usd']), "change": change}
+                    hottest = {"fa": info['fa'], "sym": sym, "price": float(data[sym]['USD']['PRICE']), "change": change}
             except: continue
     if not hottest: return "⚠️ ارزی پیدا نشد."
     msg = f"🔥 <b>داغ‌ترین ارز بازار</b> 🔥\n\n🚀 ارز: <b>{hottest['fa']} ({hottest['sym']})</b>\n💵 قیمت: <b>${hottest['price']:,.4f}</b>\n📈 رشد: <b>{hottest['change']:.2f}%</b> 🟢\n\n"
@@ -204,7 +201,7 @@ def main_panel(user_id):
         types.InlineKeyboardButton("🎁 جایزه", callback_data="referral_menu"),
         types.InlineKeyboardButton("📊 Market Index", callback_data="market_index"),
         types.InlineKeyboardButton("📜 قوانین", callback_data="rules"),
-        types.InlineKeyboardButton("📖 راهنما", callback_data="guide"), # دکمه راهنما اضافه شد
+        types.InlineKeyboardButton("📖 راهنما", callback_data="guide"),
         types.InlineKeyboardButton("📞 پشتیبانی", callback_data="support"),
         types.InlineKeyboardButton("📢 تبلیغات", callback_data="advertise")
     )
@@ -218,12 +215,10 @@ def back_menu(callback_data="back_to_main"):
     markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data=callback_data))
     return markup
 
-# 👇 دکمه‌های تبدیل (اضافه شدن دلار)
 def convert_coin_panel():
     markup = types.InlineKeyboardMarkup(row_width=2)
-    for coin_id, info in COINS.items():
-        markup.add(types.InlineKeyboardButton(f"{info['fa']} ({info['sym']})", callback_data=f"conv_{coin_id}"))
-    # اضافه کردن دلار به دکمه‌های تبدیل
+    for sym, info in COINS.items():
+        markup.add(types.InlineKeyboardButton(f"{info['fa']} ({sym})", callback_data=f"conv_{sym}"))
     markup.add(types.InlineKeyboardButton("دلار آمریکا (USD)", callback_data="conv_usd"))
     markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data="back_to_main"))
     return markup
@@ -311,23 +306,16 @@ def callback(call):
                 total_users = len(list(users_col.find({})))
                 total_invites = sum(u.get("invites", 0) for u in users_col.find({}))
                 total_tokens = len(list(db['tokens'].find({})))
-                stats_text = (
-                    "📊 <b>آمار کاربران ربات</b>\n\n"
-                    f"👥 تعداد کل کاربران: <b>{total_users}</b> نفر\n"
-                    f"🤝 تعداد کل دعوت‌های موفق: <b>{total_invites}</b> نفر\n"
-                    f"🎁 تعداد توکن‌های صادر شده: <b>{total_tokens}</b> عدد\n\n"
-                    "<i>* این آمار بر اساس دیتابیس فعلی ربات به‌روزرسانی می‌شود.</i>"
-                )
+                stats_text = f"📊 <b>آمار کاربران ربات</b>\n\n👥 کل کاربران: <b>{total_users}</b> نفر\n🤝 کل دعوت‌ها: <b>{total_invites}</b> نفر\n🎁 توکن‌های صادر شده: <b>{total_tokens}</b> عدد"
                 bot.edit_message_text(stats_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=back_menu())
-            else:
-                bot.answer_callback_query(call.id, "❌ شما دسترسی به این بخش ندارید.", show_alert=True)
+            else: bot.answer_callback_query(call.id, "❌ دسترسی ندارید.", show_alert=True)
             return
 
         if call.data == "admin_broadcast":
             if str(user_id) == str(ADMIN_USER_ID):
                 user_states[user_id] = 'waiting_for_broadcast'
                 bot.edit_message_text(
-                    "📣 <b>ارسال پیام همگانی</b>\n\nلطفاً پیام مورد نظر خود را ارسال کنید.\n\n⚠️ برای انصراف دستور /cancel را بزنید.",
+                    "📣 <b>ارسال پیام همگانی</b>\n\nلطفاً پیام خود (متن، عکس، ویس، ویدیو یا فوروارد) را ارسال کنید.\n\n⚠️ برای انصراف دستور /cancel را بزنید.",
                     chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML",
                     reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 انصراف", callback_data="back_to_main"))
                 )
@@ -342,17 +330,16 @@ def callback(call):
             profile_text = f"👤 <b>پروفایل کاربری شما</b>\n\n🆔 آیدی: <code>{user_id}</code>\n📛 نام: {call.from_user.first_name}\n🤝 دعوت‌ها: <b>{invites}</b> نفر\n📝 آگهی‌ها: <b>{ads_count}</b> عدد"
             bot.edit_message_text(profile_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=back_menu())
 
-        # ----------------- بخش راهنما (متن رسمی) -----------------
+        # ----------------- بخش راهنما -----------------
         elif call.data == "guide":
             guide_text = (
                 "📖 <b>راهنمای جامع ربات تستون</b>\n\n"
                 "به ربات تستون خوش آمدید. شما می‌توانید از طریق دکمه‌های زیر به تمامی امکانات دسترسی داشته باشید:\n\n"
                 "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۰ ارز دیجیتال برتر، نرخ لحظه‌ای دلار و طلای ۱۸ عیار به همراه درصد تغییرات و مارکت‌کپ.\n\n"
                 "🔹 <b>تبدیل:</b> محاسبه دقیق و لحظه‌ای ارزش هر ارز دیجیتال یا دلار به تومان (با نرخ لحظه‌ای صرافی).\n\n"
-                "🔹 <b>بازار آگهی‌ها:</b> ثبت آگهی خرید یا فروش برای ارزهای دیجیتال. آگهی شما پس از تایید مدیریت در لیست قرار می‌گیرد. پس از معامله، از طریق بخش «آگهی‌های من» می‌توانید آگهی خود را بردارید.\n\n"
+                "🔹 <b>بازار آگهی‌ها:</b> ثبت آگهی خرید یا فروش. آگهی شما پس از تایید مدیریت در لیست قرار می‌گیرد. پس از معامله، از بخش «آگهی‌های من» آگهی خود را بردارید.\n\n"
                 "🔹 <b>جایزه:</b> با دعوت از دوستان خود، پس از هر ۵ نفر، یک توکن تبلیغات رایگان دریافت کنید.\n\n"
-                "🔹 <b>شاخص بازار (Market Index):</b> مشاهده وضعیت کلی احساسات بازار (ترس یا طمع).\n\n"
-                "برای بازگشت به منوی اصلی از دکمه «🔙 برگشت» استفاده کنید."
+                "🔹 <b>شاخص بازار (Market Index):</b> مشاهده وضعیت کلی احساسات بازار (ترس یا طمع)."
             )
             bot.edit_message_text(guide_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=back_menu())
 
@@ -466,7 +453,6 @@ def callback(call):
         elif call.data == "convert_menu":
             bot.edit_message_text("💱 <b>مبدل لحظه‌ای</b>\n\nارز مورد نظر را انتخاب کنید:", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=convert_coin_panel())
             
-        # 👇 هندلر تبدیل دلار
         elif call.data == "conv_usd":
             user_states[user_id] = {"state": "convert", "coin_id": "usd"}
             bot.edit_message_text("💱 <b>تبدیل دلار آمریکا</b>\n\nمقدار دلار را بنویسید (مثلاً: 100):", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=back_menu())
@@ -496,16 +482,21 @@ def fallback(message):
         bot.reply_to(message, "❌ عملیات لغو شد.", reply_markup=main_panel(user_id))
         return
 
+    # 👇 اصلاح باگ ارسال پیام همگانی (تبدیل آیدی به عدد)
     if user_id in user_states and user_states[user_id] == 'waiting_for_broadcast':
         if str(user_id) == str(ADMIN_USER_ID):
-            bot.reply_to(message, "⏳ در حال ارسال پیام...")
+            bot.reply_to(message, "⏳ در حال ارسال پیام... لطفاً صبر کنید.")
             success = 0; failed = 0
-            for u in list(users_col.find({})):
+            all_users = list(users_col.find({}))
+            for u in all_users:
                 try:
-                    bot.copy_message(chat_id=u['user_id'], from_chat_id=message.chat.id, message_id=message.message_id)
-                    success += 1; time.sleep(0.05) 
-                except: failed += 1
-            bot.reply_to(message, f"✅ <b>پایان ارسال!</b>\n📬 موفق: {success}\n🚫 ناموفق: {failed}", parse_mode="HTML", reply_markup=main_panel(user_id))
+                    target_id = int(u['user_id']) # تبدیل به عدد
+                    bot.copy_message(chat_id=target_id, from_chat_id=message.chat.id, message_id=message.message_id)
+                    success += 1
+                    time.sleep(0.08) # تاخیر استاندارد برای جلوگیری از بلاک شدن
+                except Exception as e: 
+                    failed += 1
+            bot.reply_to(message, f"✅ <b>پایان ارسال!</b>\n\n📬 موفق: {success}\n🚫 ناموفق: {failed}", parse_mode="HTML", reply_markup=main_panel(user_id))
             del user_states[user_id]
         return
 
@@ -542,18 +533,16 @@ def fallback(message):
                 amount = float(message.text)
                 usd_rate = get_toman_price()
                 
-                # محاسبه تبدیل دلار
                 if coin_id == "usd":
                     total_toman = amount * usd_rate
                     bot.reply_to(message, f"✅ <b>نتیجه تبدیل:</b>\n\n💵 مقدار: <b>{amount:,.2f}</b> دلار\n💶 نرخ دلار: <b>{usd_rate:,.0f} تومان</b>\n➖➖➖➖➖➖➖➖\n💰 معادل تومانی: <b>{total_toman:,.0f} تومان</b>", parse_mode="HTML", reply_markup=main_panel(user_id))
                     del user_states[user_id]
                     return
 
-                # محاسبه تبدیل ارزهای دیجیتال
                 coin_info = COINS[coin_id]
                 prices = get_crypto_prices()
-                if coin_id in prices:
-                    coin_usd = float(prices[coin_id]['price_usd'])
+                if coin_id in prices and 'USD' in prices[coin_id]:
+                    coin_usd = float(prices[coin_id]['USD']['PRICE'])
                     total_toman = amount * coin_usd * usd_rate
                     bot.reply_to(message, f"✅ <b>نتیجه تبدیل:</b>\n\n💎 مقدار: <b>{amount:,.4f}</b> {coin_info['fa']}\n💵 قیمت دلاری: <b>${coin_usd:,.4f}</b>\n💶 نرخ دلار: <b>{usd_rate:,.0f} تومان</b>\n➖➖➖➖➖➖➖➖\n💰 معادل تومانی: <b>{total_toman:,.0f} تومان</b>", parse_mode="HTML", reply_markup=main_panel(user_id))
                 else: bot.reply_to(message, "⚠️ قیمت در دسترس نیست.", reply_markup=main_panel(user_id))
