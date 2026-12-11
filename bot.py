@@ -55,8 +55,6 @@ cached_data = None
 last_fetch_time = 0
 cached_toman_rate = 0
 last_toman_time = 0
-cached_gold_price = None
-last_gold_time = 0
 user_states = {} 
 
 # ----------------- توابع دریافت قیمت -----------------
@@ -95,28 +93,11 @@ def get_toman_price():
         cached_toman_rate = rate; last_toman_time = current_time; return rate
     except: return 60000
 
-def get_gold_price():
-    global cached_gold_price, last_gold_time
-    current_time = time.time()
-    if cached_gold_price and (current_time - last_gold_time < 300): return cached_gold_price
-    try:
-        # سیستم جایگزین برای دریافت قیمت طلا
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-        res = requests.get("https://api.tgju.org/v1/market/indicator/summary-table-data/geram18", headers=headers, timeout=10).json()
-        price = float(res['data'][0]['value'].replace(',', ''))
-        cached_gold_price = price
-        last_gold_time = current_time
-        return price
-    except:
-        return 3450000 # قیمت پیش‌فرض تقریبی در صورت قطعی سایت طلا
-
 def build_price_message():
     global last_fetch_time, BOT_USERNAME
     data = get_crypto_prices()
     usd_rate = get_toman_price()
-    gold_rate = get_gold_price()
 
-    # اگر دیتای کریپتو کلا خالی بود، لیست رو با نامشخص پر میکنیم تا کرش نکنه
     if not data: data = {}
     
     message = "📊 <b>قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر (دلار)</b>\n\n"
@@ -145,17 +126,17 @@ def build_price_message():
             
             message += f"<b>{info['sym']}</b> | {price_str}\n   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n   مارکت‌کپ: {mcap_str}\n\n"
         else:
-            # اگر ارز در دیتا نبود، باز هم اسمش رو مینویسیم تا لیست ناقص نشه
-            message += f"<b>{info['sym']}</b> | در حال دریافت...\n\n"
+            # 👇 اگر قیمت مشخص نبود، جلوی ارز کاملاً خالی می‌مونه
+            message += f"<b>{info['sym']}</b> | \n\n"
 
-    # اضافه کردن دلار و طلا
+    # 👇 اضافه کردن دلار (طلا حذف شد و جایش خالی است)
     message += "➖➖➖➖➖➖➖➖\n"
     message += f"💵 <b>دلار آمریکا</b> | {usd_rate:,.0f} تومان\n"
-    message += f"🥇 <b>طلای ۱۸ عیار (گرم)</b> | {gold_rate:,.0f} تومان\n"
+    message += f"🥇 <b>طلای ۱۸ عیار (گرم)</b> | \n"  # طلا طبق خواسته شما خالی گذاشته شد
     message += "➖➖➖➖➖➖➖➖\n\n"
 
     time_str = datetime.fromtimestamp(last_fetch_time).strftime('%H:%M:%S') if last_fetch_time > 0 else "نامشخص"
-    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore, Wallex, TGJU</i>"
+    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore, Wallex</i>"
     if BOT_USERNAME: message += f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'><b>ورود به ربات</b></a>"
     return message
 
@@ -340,7 +321,7 @@ def callback(call):
             guide_text = (
                 "📖 <b>راهنمای جامع ربات تستون</b>\n\n"
                 "به ربات تستون خوش آمدید. شما می‌توانید از طریق دکمه‌های زیر به تمامی امکانات دسترسی داشته باشید:\n\n"
-                "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۰ ارز دیجیتال برتر، نرخ لحظه‌ای دلار و طلای ۱۸ عیار به همراه درصد تغییرات و مارکت‌کپ.\n\n"
+                "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۰ ارز دیجیتال برتر، نرخ لحظه‌ای دلار به همراه درصد تغییرات و مارکت‌کپ.\n\n"
                 "🔹 <b>تبدیل:</b> محاسبه دقیق و لحظه‌ای ارزش هر ارز دیجیتال یا دلار به تومان (با نرخ لحظه‌ای صرافی).\n\n"
                 "🔹 <b>بازار آگهی‌ها:</b> ثبت آگهی خرید یا فروش. آگهی شما پس از تایید مدیریت در لیست قرار می‌گیرد. پس از معامله، از بخش «آگهی‌های من» آگهی خود را بردارید.\n\n"
                 "🔹 <b>جایزه:</b> با دعوت از دوستان خود، پس از هر ۵ نفر، یک توکن تبلیغات رایگان دریافت کنید.\n\n"
