@@ -26,18 +26,19 @@ WELCOME_IMAGE_URL = "https://i.ibb.co/your-image-link.jpg"
 
 BOT_USERNAME = "" 
 
-# 👇 لیست ۱۰ ارز (شناسه‌های CoinLore)
+# 👇 لیست جدید ارزها بر اساس ترتیب درخواستی شما
 COINS = {
     "90": {"sym": "BTC", "fa": "بیت کوین"},
     "80": {"sym": "ETH", "fa": "اتریوم"},
     "2710": {"sym": "BNB", "fa": "بایننس"},
+    "2": {"sym": "DOGE", "fa": "دوج کوین"},
+    "518": {"sym": "USDT", "fa": "تتر"},
+    "2713": {"sym": "TRX", "fa": "ترون"},
+    "43770": {"sym": "TON", "fa": "تون کوین"},
     "48543": {"sym": "SOL", "fa": "سولانا"},
     "58": {"sym": "XRP", "fa": "ریپل"},
-    "2": {"sym": "DOGE", "fa": "دوج کوین"},
-    "257": {"sym": "ADA", "fa": "کاردانو"},
-    "44097": {"sym": "LINK", "fa": "چین لینک"},
-    "2713": {"sym": "TRX", "fa": "ترون"},
-    "43770": {"sym": "TON", "fa": "تون کوین"}
+    "27500": {"sym": "SHIB", "fa": "شیبا اینو"},
+    "47449": {"sym": "SUI", "fa": "سویی"}
 }
 
 # اتصال به دیتابیس
@@ -80,18 +81,23 @@ def get_crypto_prices():
 def get_toman_price():
     global cached_toman_rate, last_toman_time
     current_time = time.time()
-    if cached_toman_rate > 0 and (current_time - last_toman_time < 60): return cached_toman_rate
+    if cached_toman_rate > 0 and (current_time - last_toman_time < CACHE_DURATION): return cached_toman_rate
+    
     try:
         res = requests.get("https://api.wallex.ir/v1/otc/markets", timeout=5).json()
         rate = float(res['result']['USDTTMN']['stats']['lastPrice'])
         if rate > 1000:
             cached_toman_rate = rate; last_toman_time = current_time; return rate
     except: pass
+    
     try:
         res = requests.get("https://apiv2.nobitex.ir/v3/orderbook/USDTIRT", timeout=5).json()
         rate = float(res['lastTradePrice']) / 10
-        cached_toman_rate = rate; last_toman_time = current_time; return rate
-    except: return 60000
+        if rate > 1000:
+            cached_toman_rate = rate; last_toman_time = current_time; return rate
+    except: pass
+    
+    return cached_toman_rate if cached_toman_rate > 0 else 60000
 
 def build_price_message():
     global last_fetch_time, BOT_USERNAME
@@ -100,7 +106,7 @@ def build_price_message():
 
     if not data: data = {}
     
-    message = "📊 <b>قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر (دلار)</b>\n\n"
+    message = f"📊 <b>قیمت لحظه‌ای {len(COINS)} ارز دیجیتال برتر (دلار)</b>\n\n"
     
     for coin_id, info in COINS.items():
         if coin_id in data:
@@ -126,17 +132,17 @@ def build_price_message():
             
             message += f"<b>{info['sym']}</b> | {price_str}\n   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n   مارکت‌کپ: {mcap_str}\n\n"
         else:
-            # 👇 اگر قیمت مشخص نبود، جلوی ارز کاملاً خالی می‌مونه
+            # اگر قیمتی دریافت نشد، خالی میمونه
             message += f"<b>{info['sym']}</b> | \n\n"
 
-    # 👇 اضافه کردن دلار (طلا حذف شد و جایش خالی است)
+    # بخش دلار و طلا
     message += "➖➖➖➖➖➖➖➖\n"
     message += f"💵 <b>دلار آمریکا</b> | {usd_rate:,.0f} تومان\n"
-    message += f"🥇 <b>طلای ۱۸ عیار (گرم)</b> | \n"  # طلا طبق خواسته شما خالی گذاشته شد
+    message += f"🥇 <b>طلای ۱۸ عیار (گرم)</b> | \n" 
     message += "➖➖➖➖➖➖➖➖\n\n"
 
     time_str = datetime.fromtimestamp(last_fetch_time).strftime('%H:%M:%S') if last_fetch_time > 0 else "نامشخص"
-    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore, Wallex</i>"
+    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore, Wallex, Nobitex</i>"
     if BOT_USERNAME: message += f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'><b>ورود به ربات</b></a>"
     return message
 
@@ -269,7 +275,7 @@ def start(message):
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
-    global last_fetch_time
+    global last_fetch_time, last_toman_time
     user_id = call.from_user.id
     user_id_str = str(user_id)
     
@@ -321,7 +327,7 @@ def callback(call):
             guide_text = (
                 "📖 <b>راهنمای جامع ربات تستون</b>\n\n"
                 "به ربات تستون خوش آمدید. شما می‌توانید از طریق دکمه‌های زیر به تمامی امکانات دسترسی داشته باشید:\n\n"
-                "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۰ ارز دیجیتال برتر، نرخ لحظه‌ای دلار به همراه درصد تغییرات و مارکت‌کپ.\n\n"
+                "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۱ ارز دیجیتال برتر، نرخ لحظه‌ای دلار به همراه درصد تغییرات و مارکت‌کپ.\n\n"
                 "🔹 <b>تبدیل:</b> محاسبه دقیق و لحظه‌ای ارزش هر ارز دیجیتال یا دلار به تومان (با نرخ لحظه‌ای صرافی).\n\n"
                 "🔹 <b>بازار آگهی‌ها:</b> ثبت آگهی خرید یا فروش. آگهی شما پس از تایید مدیریت در لیست قرار می‌گیرد. پس از معامله، از بخش «آگهی‌های من» آگهی خود را بردارید.\n\n"
                 "🔹 <b>جایزه:</b> با دعوت از دوستان خود، پس از هر ۵ نفر، یک توکن تبلیغات رایگان دریافت کنید.\n\n"
@@ -395,7 +401,10 @@ def callback(call):
 
         # ----------------- بخش‌های قبلی -----------------
         elif call.data == "crypto_prices" or call.data == "refresh_crypto":
-            if call.data == "refresh_crypto": last_fetch_time = 0 
+            if call.data == "refresh_crypto": 
+                last_fetch_time = 0 
+                last_toman_time = 0
+            
             try: bot.edit_message_text(build_price_message(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id), disable_web_page_preview=True)
             except Exception as e:
                 if "message is not modified" not in str(e): pass
@@ -468,7 +477,6 @@ def fallback(message):
         bot.reply_to(message, "❌ عملیات لغو شد.", reply_markup=main_panel(user_id))
         return
 
-    # ارسال پیام همگانی
     if user_id in user_states and user_states[user_id] == 'waiting_for_broadcast':
         if str(user_id) == str(ADMIN_USER_ID):
             bot.reply_to(message, "⏳ در حال ارسال پیام... لطفاً صبر کنید.")
