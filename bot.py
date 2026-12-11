@@ -13,14 +13,12 @@ import threading
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-# ----------------- تنظیمات کانال‌ها -----------------
 CHANNEL_USERNAME = "@testhon_arz" 
 AUTO_POST_CHANNEL = "@testhon_arz" 
 
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "Spider_ff1"
 
-# متغیر برای ذخیره یوزرنیم ربات
 BOT_USERNAME = "" 
 
 COINS = {
@@ -42,10 +40,8 @@ COINS = {
 CACHE_DURATION = 60
 cached_data = None
 last_fetch_time = 0
-
 user_states = {} 
 
-# ----------------- سیستم دیتابیس -----------------
 DATA_FILE = "bot_data.json"
 def load_data():
     if os.path.exists(DATA_FILE):
@@ -61,7 +57,6 @@ def save_data(data):
 
 db = load_data()
 
-# ----------------- توابع دریافت قیمت -----------------
 def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
@@ -115,15 +110,22 @@ def build_price_message():
     time_str = datetime.fromtimestamp(last_fetch_time).strftime('%Y-%m-%d %H:%M:%S') if last_fetch_time > 0 else "نامشخص"
     message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore</i>"
     
-    # اضافه کردن لینک ربات به انتهای پیام
     if BOT_USERNAME:
         message += f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'><b>ورود به ربات</b></a>"
         
     return message
 
-# ----------------- تابع ارسال خودکار به کانال -----------------
 def auto_post_prices():
+    global BOT_USERNAME
     print(f"🔄 سیستم ارسال خودکار به کانال {AUTO_POST_CHANNEL} فعال شد...")
+    
+    # تلاش برای گرفتن یوزرنیم ربات در پس‌زمینه (بدون کرش کردن ربات)
+    try:
+        if not BOT_USERNAME:
+            BOT_USERNAME = bot.get_me().username
+    except:
+        pass
+
     while True:
         try:
             msg_text = build_price_message()
@@ -134,7 +136,6 @@ def auto_post_prices():
             
         time.sleep(60)
 
-# ----------------- متن‌ها و پنل‌ها -----------------
 def get_rules_text():
     return (
         "📜 <b>قوانین ربات ( نمودار لحظه ای ارز های دیجیتال ) تستون به شرح زیر می باشد</b> ♨️\n\n"
@@ -181,7 +182,6 @@ def convert_coin_panel():
     markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data="back_to_main"))
     return markup
 
-# ----------------- سیستم جوین اجباری -----------------
 def is_user_member(user_id):
     try:
         member = bot.get_chat_member(CHANNEL_USERNAME, user_id)
@@ -197,7 +197,6 @@ def send_join_warning(chat_id):
     text = "⚠️ برای بهره‌مندی از قابلیت‌های ربات، ابتدا باید در کانال زیر عضو شوید.\n\nپس از عضویت، روی دکمه «✅ عضو شدم» بزنید."
     bot.send_message(chat_id, text, reply_markup=markup)
 
-# ----------------- هندلرهای اصلی -----------------
 @bot.message_handler(commands=['start', 'menu'])
 def start(message):
     user_id = message.from_user.id
@@ -306,8 +305,12 @@ def callback(call):
             
         elif call.data == "referral_menu":
             invites = db["users"].get(str(user_id), {}).get("invites", 0)
-            bot_info = bot.get_me()
-            ref_link = f"https://t.me/{bot_info.username}?start={user_id}"
+            try:
+                bot_info_username = bot.get_me().username
+            except:
+                bot_info_username = ""
+                
+            ref_link = f"https://t.me/{bot_info_username}?start={user_id}" if bot_info_username else f"https://t.me/?start={user_id}"
             to_next = 5 - (invites % 5) if invites % 5 != 0 else 5
             ref_text = (
                 "🎁 <b>سیستم دعوت از دوستان</b>\n\n"
@@ -417,13 +420,8 @@ def fallback(message):
     else:
         bot.reply_to(message, "برای استفاده از ربات، از دکمه‌های ربات استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel(user_id))
 
-# ----------------- شروع ربات -----------------
 if __name__ == '__main__':
-    # دریافت یوزرنیم ربات قبل از شروع
-    me = bot.get_me()
-    BOT_USERNAME = me.username
-    
     keep_alive()
     threading.Thread(target=auto_post_prices, daemon=True).start()
-    print(f"✅ ربات روشن شد... لینک ربات: @{BOT_USERNAME}")
+    print("✅ ربات روشن شد...")
     bot.infinity_polling()
