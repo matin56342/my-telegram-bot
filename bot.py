@@ -25,20 +25,20 @@ WELCOME_IMAGE_URL = "https://i.ibb.co/your-image-link.jpg" # ⚠️ این خط 
 
 BOT_USERNAME = "" 
 
-# 👇 لیست ۱۲ ارز (تون کوین اضافه شد)
+# 👇 آیدی‌های CoinCap (دقیق‌ترین منبع قیمت)
 COINS = {
-    "90": {"sym": "BTC", "fa": "بیت کوین"},
-    "80": {"sym": "ETH", "fa": "اتریوم"},
-    "2710": {"sym": "BNB", "fa": "بایننس"},
-    "48543": {"sym": "SOL", "fa": "سولانا"},
-    "58": {"sym": "XRP", "fa": "ریپل"},
-    "257": {"sym": "ADA", "fa": "کاردانو"},
-    "2": {"sym": "DOGE", "fa": "دوج کوین"},
-    "2713": {"sym": "TRX", "fa": "ترون"},
-    "41553": {"sym": "DOT", "fa": "پولکادات"},
-    "1": {"sym": "LTC", "fa": "لایت کوین"},
-    "44097": {"sym": "LINK", "fa": "چین لینک"},
-    "43770": {"sym": "TON", "fa": "تون کوین"}  # 👈 تون کوین اضافه شد
+    "bitcoin": {"sym": "BTC", "fa": "بیت کوین"},
+    "ethereum": {"sym": "ETH", "fa": "اتریوم"},
+    "binance-coin": {"sym": "BNB", "fa": "بایننس"},
+    "solana": {"sym": "SOL", "fa": "سولانا"},
+    "ripple": {"sym": "XRP", "fa": "ریپل"},
+    "cardano": {"sym": "ADA", "fa": "کاردانو"},
+    "dogecoin": {"sym": "DOGE", "fa": "دوج کوین"},
+    "tron": {"sym": "TRX", "fa": "ترون"},
+    "polkadot": {"sym": "DOT", "fa": "پولکادات"},
+    "litecoin": {"sym": "LTC", "fa": "لایت کوین"},
+    "chainlink": {"sym": "LINK", "fa": "چین لینک"},
+    "the-open-network": {"sym": "TON", "fa": "تون کوین"}
 }
 
 CACHE_DURATION = 60
@@ -61,23 +61,35 @@ def save_data(data):
 
 db = load_data()
 
-# ----------------- توابع دریافت قیمت -----------------
+# ----------------- توابع دریافت قیمت (تغییر یافته به CoinCap) -----------------
 def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
     
+    if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
+        return cached_data
+        
     ids = ",".join(COINS.keys())
-    url = f"https://api.coinlore.net/api/ticker/?id={ids}"
+    url = f"https://api.coincap.io/v2/assets?ids={ids}"
+    
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
+        
         result = {}
-        for item in data: result[item['id']] = item
+        for item in data.get('data', []):
+            result[item['id']] = {
+                'price_usd': item['priceUsd'],
+                'percent_change_24h': item['changePercent24Hr'],
+                'market_cap_usd': item['marketCapUsd']
+            }
+            
         cached_data = result
         last_fetch_time = current_time
         return result
     except Exception as e:
+        print(f"API Error: {e}")
         return cached_data 
 
 def get_toman_price():
@@ -93,7 +105,6 @@ def build_price_message():
     if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
     
-    # متن به 12 ارز تغییر کرد
     message = "📊 <b>قیمت لحظه‌ای ۱۲ ارز دیجیتال برتر (دلار)</b>\n\n"
     for coin_id, info in COINS.items():
         if coin_id in data:
@@ -115,7 +126,7 @@ def build_price_message():
             message += f"<b>{info['sym']}</b> | {price_str}\n   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n   مارکت‌کپ: {mcap_str}\n\n"
             
     time_str = datetime.fromtimestamp(last_fetch_time).strftime('%Y-%m-%d %H:%M:%S') if last_fetch_time > 0 else "نامشخص"
-    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore</i>"
+    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinCap</i>"
     
     if BOT_USERNAME:
         message += f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'><b>ورود به ربات</b></a>"
