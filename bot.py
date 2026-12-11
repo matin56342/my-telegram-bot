@@ -13,7 +13,10 @@ TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
 CHANNEL_USERNAME = "@testhon_channel" 
-ADMIN_USERNAME = "Spider_ff1" # یوزرنیم ادمین
+
+# آیدی عددی و یوزرنیم ادمین
+ADMIN_USER_ID = 8204160976  # 👈 آیدی عددی خودت
+ADMIN_USERNAME = "Spider_ff1" # 👈 یوزرنیم خودت (برای نمایش در متن‌ها)
 
 COINS = {
     "90": {"sym": "BTC", "fa": "بیت کوین"},
@@ -124,7 +127,7 @@ def get_about_text():
         "از تمامی کاربران تشکر میکنیم که تستون بات را انتخاب کردند 🌀"
     )
 
-def main_panel(user_id, username):
+def main_panel(user_id):
     markup = types.InlineKeyboardMarkup(row_width=2)
     markup.add(
         types.InlineKeyboardButton("💰 قیمت لحظه‌ای", callback_data="crypto_prices"),
@@ -137,8 +140,8 @@ def main_panel(user_id, username):
         types.InlineKeyboardButton("📞 ارتباط با پشتیبانی", callback_data="support"),
         types.InlineKeyboardButton("📢 تبلیغات", callback_data="advertise")
     )
-    # نمایش دکمه فقط برای ادمین
-    if username == ADMIN_USERNAME:
+    # بررسی اینکه آیا کاربر همان ادمین است یا خیر (با آیدی عددی)
+    if user_id == ADMIN_USER_ID:
         markup.add(types.InlineKeyboardButton("📣 ارسال پیام همگانی", callback_data="admin_broadcast"))
     return markup
 
@@ -174,15 +177,16 @@ def send_join_warning(chat_id):
 # ----------------- هندلرهای اصلی -----------------
 @bot.message_handler(commands=['start', 'menu'])
 def start(message):
-    user_id = str(message.from_user.id)
+    user_id = message.from_user.id
+    user_id_str = str(user_id)
     
-    if user_id not in db["users"]:
-        db["users"][user_id] = {"invites": 0, "invited_by": None}
+    if user_id_str not in db["users"]:
+        db["users"][user_id_str] = {"invites": 0, "invited_by": None}
         args = message.text.split()
         if len(args) > 1:
             referrer_id = args[1]
-            if referrer_id != user_id and referrer_id in db["users"]:
-                db["users"][user_id]["invited_by"] = referrer_id
+            if referrer_id != user_id_str and referrer_id in db["users"]:
+                db["users"][user_id_str]["invited_by"] = referrer_id
                 db["users"][referrer_id]["invites"] += 1
                 if db["users"][referrer_id]["invites"] % 5 == 0:
                     token_code = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
@@ -193,19 +197,20 @@ def start(message):
                     except Exception as e: pass
         save_data(db)
 
-    if not is_user_member(message.from_user.id):
+    if not is_user_member(user_id):
         send_join_warning(message.chat.id)
         return
         
     text = f"سلام {message.from_user.first_name} عزیز! 👋\n\nبه داشبورد ربات تستون خوش آمدید."
-    bot.send_message(message.chat.id, text, reply_markup=main_panel(message.from_user.id, message.from_user.username))
+    bot.send_message(message.chat.id, text, reply_markup=main_panel(user_id))
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
     global last_fetch_time
+    user_id = call.from_user.id
     
     if call.data == "check_join":
-        if is_user_member(call.from_user.id):
+        if is_user_member(user_id):
             try: bot.delete_message(call.message.chat.id, call.message.message_id)
             except: pass
             start(call.message) 
@@ -213,7 +218,7 @@ def callback(call):
             bot.answer_callback_query(call.id, "❌ شما هنوز در کانال عضو نشده‌اید!", show_alert=True)
         return
 
-    if not is_user_member(call.from_user.id):
+    if not is_user_member(user_id):
         bot.answer_callback_query(call.id, "⚠️ لطفاً ابتدا در کانال عضو شوید.", show_alert=True)
         return
 
@@ -221,10 +226,9 @@ def callback(call):
         bot.answer_callback_query(call.id, "⏳ در حال دریافت اطلاعات...")
 
     try:
-        # ----------------- بخش ارسال پیام همگانی -----------------
         if call.data == "admin_broadcast":
-            if call.from_user.username == ADMIN_USERNAME:
-                user_states[call.from_user.id] = 'waiting_for_broadcast'
+            if user_id == ADMIN_USER_ID:
+                user_states[user_id] = 'waiting_for_broadcast'
                 bot.edit_message_text(
                     "📣 <b>ارسال پیام همگانی</b>\n\n"
                     "لطفاً پیام مورد نظر خود (متن، عکس یا هر چیزی) را ارسال کنید تا برای تمامی کاربران ربات ارسال شود.\n\n"
@@ -242,15 +246,15 @@ def callback(call):
             if call.data == "refresh_crypto": last_fetch_time = 0 
             msg_text = build_price_message()
             try:
-                bot.edit_message_text(msg_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(call.from_user.id, call.from_user.username))
+                bot.edit_message_text(msg_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id))
             except Exception as e:
                 if "message is not modified" not in str(e): pass
             
         elif call.data == "rules":
-            bot.edit_message_text(get_rules_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(call.from_user.id, call.from_user.username))
+            bot.edit_message_text(get_rules_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id))
             
         elif call.data == "about":
-            bot.edit_message_text(get_about_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(call.from_user.id, call.from_user.username))
+            bot.edit_message_text(get_about_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id))
 
         elif call.data == "advertise":
             adv_text = "📢 <b>تبلیغات</b>\n\nبرای ثبت تبلیغ در ربات به صورت جوین اجباری با آیدی زیر در پی وی ارتباط برقرار کنید.\n\n" f"👤 @{ADMIN_USERNAME}"
@@ -261,8 +265,7 @@ def callback(call):
             bot.edit_message_text(support_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=sub_panel())
             
         elif call.data == "referral_menu":
-            user_id = str(call.from_user.id)
-            invites = db["users"].get(user_id, {}).get("invites", 0)
+            invites = db["users"].get(str(user_id), {}).get("invites", 0)
             bot_info = bot.get_me()
             ref_link = f"https://t.me/{bot_info.username}?start={user_id}"
             to_next = 5 - (invites % 5) if invites % 5 != 0 else 5
@@ -298,7 +301,7 @@ def callback(call):
         elif call.data.startswith("conv_"):
             coin_id = call.data.split("_")[1]
             coin_info = COINS[coin_id]
-            user_states[call.from_user.id] = coin_id
+            user_states[user_id] = coin_id
             bot.edit_message_text(
                 f"💱 <b>تبدیل {coin_info['fa']} ({coin_info['sym']}) به تومان</b>\n\nلطفاً مقدار مورد نظر را بنویسید (مثلاً: 8):",
                 chat_id=call.message.chat.id,
@@ -308,8 +311,8 @@ def callback(call):
             )
 
         elif call.data == "back_to_main":
-            if call.from_user.id in user_states: del user_states[call.from_user.id]
-            bot.edit_message_text("📋 <b>منوی اصلی:</b>", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(call.from_user.id, call.from_user.username))
+            if user_id in user_states: del user_states[user_id]
+            bot.edit_message_text("📋 <b>منوی اصلی:</b>", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel(user_id))
             
     except Exception as e:
         print(f"Callback Error: {e}")
@@ -318,38 +321,32 @@ def callback(call):
 def fallback(message):
     user_id = message.from_user.id
 
-    # هندل کردن دستور لغو برای ادمین
-    if message.text == "/cancel" and message.from_user.username == ADMIN_USERNAME:
-        if user_id in user_states:
-            del user_states[user_id]
-        bot.reply_to(message, "❌ عملیات لغو شد.", reply_markup=main_panel(user_id, message.from_user.username))
+    # لغو عملیات برای ادمین
+    if message.text == "/cancel" and user_id == ADMIN_USER_ID:
+        if user_id in user_states: del user_states[user_id]
+        bot.reply_to(message, "❌ عملیات لغو شد.", reply_markup=main_panel(user_id))
         return
 
-    # هندل کردن وضعیت ارسال همگانی
+    # ارسال همگانی
     if user_id in user_states and user_states[user_id] == 'waiting_for_broadcast':
-        if message.from_user.username == ADMIN_USERNAME:
+        if user_id == ADMIN_USER_ID:
             bot.reply_to(message, "⏳ در حال ارسال پیام به تمامی کاربران... لطفاً صبر کنید.")
-            
             success = 0
             failed = 0
-            # کپی کردن لیست برای جلوگیری از تغییر در حین حلقه
             all_users = list(db["users"].keys())
-            
             for u_id in all_users:
                 try:
                     bot.copy_message(chat_id=u_id, from_chat_id=message.chat.id, message_id=message.message_id)
                     success += 1
-                    # وقفه برای جلوگیری از بلاک شدن توسط تلگرام
                     time.sleep(0.05) 
                 except Exception:
                     failed += 1
-            
             report = f"✅ <b>ارسال همگانی پایان یافت!</b>\n\n📬 ارسال موفق: {success} نفر\n🚫 ارسال ناموفق (ربات را بلاک کرده‌اند): {failed} نفر"
-            bot.reply_to(message, report, parse_mode="HTML", reply_markup=main_panel(user_id, message.from_user.username))
+            bot.reply_to(message, report, parse_mode="HTML", reply_markup=main_panel(user_id))
             del user_states[user_id]
         return
 
-    # بخش تبدیل ارز
+    # تبدیل ارز
     if user_id in user_states and user_states[user_id] in COINS:
         coin_id = user_states[user_id]
         coin_info = COINS[coin_id]
@@ -370,18 +367,18 @@ def fallback(message):
                     f"➖➖➖➖➖➖➖➖\n"
                     f"💰 معادل تومانی: <b>{total_toman:,.0f} تومان</b>"
                 )
-                bot.reply_to(message, result_text, parse_mode="HTML", reply_markup=main_panel(user_id, message.from_user.username))
+                bot.reply_to(message, result_text, parse_mode="HTML", reply_markup=main_panel(user_id))
             else:
-                bot.reply_to(message, "⚠️ متأسفانه قیمت این ارز در حال حاضر در دسترس نیست.", reply_markup=main_panel(user_id, message.from_user.username))
+                bot.reply_to(message, "⚠️ متأسفانه قیمت این ارز در حال حاضر در دسترس نیست.", reply_markup=main_panel(user_id))
         except ValueError:
-            bot.reply_to(message, "❌ لطفاً فقط یک عدد معتبر وارد کنید (مثلاً 1.5 یا 8).", reply_markup=main_panel(user_id, message.from_user.username))
+            bot.reply_to(message, "❌ لطفاً فقط یک عدد معتبر وارد کنید (مثلاً 1.5 یا 8).", reply_markup=main_panel(user_id))
         del user_states[user_id]
         return
 
     if not is_user_member(user_id):
         send_join_warning(message.chat.id)
     else:
-        bot.reply_to(message, "برای استفاده از ربات، از دکمه‌های ربات استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel(user_id, message.from_user.username))
+        bot.reply_to(message, "برای استفاده از ربات، از دکمه‌های ربات استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel(user_id))
 
 keep_alive()
 print("✅ ربات با قابلیت ارسال پیام همگانی روشن شد...")
