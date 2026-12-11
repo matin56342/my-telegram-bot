@@ -8,15 +8,21 @@ from datetime import datetime
 import json
 import random
 import string
+import threading
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-CHANNEL_USERNAME = "@testhon_channel" 
+# ----------------- تنظیمات کانال‌ها -----------------
+# کانال جوین اجباری
+CHANNEL_USERNAME = "@testhon_arz" 
+
+# کانالی که قیمت‌ها به صورت خودکار در آن ارسال می‌شود
+AUTO_POST_CHANNEL = "@testhon_arz" 
 
 # آیدی عددی و یوزرنیم ادمین
-ADMIN_USER_ID = 8204160976  # 👈 آیدی عددی خودت
-ADMIN_USERNAME = "Spider_ff1" # 👈 یوزرنیم خودت (برای نمایش در متن‌ها)
+ADMIN_USER_ID = 8204160976
+ADMIN_USERNAME = "Spider_ff1"
 
 COINS = {
     "90": {"sym": "BTC", "fa": "بیت کوین"},
@@ -60,8 +66,8 @@ db = load_data()
 def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
-    if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
-        return cached_data
+    
+    # برای ارسال خودکار همیشه دیتای تازه بگیرد
     ids = ",".join(COINS.keys())
     url = f"https://api.coinlore.net/api/ticker/?id={ids}"
     try:
@@ -111,6 +117,19 @@ def build_price_message():
     message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n🌐 <i>منبع: CoinLore</i>"
     return message
 
+# ----------------- تابع ارسال خودکار به کانال -----------------
+def auto_post_prices():
+    print(f"🔄 سیستم ارسال خودکار به کانال {AUTO_POST_CHANNEL} فعال شد...")
+    while True:
+        try:
+            msg_text = build_price_message()
+            bot.send_message(AUTO_POST_CHANNEL, msg_text, parse_mode="HTML", disable_web_page_preview=True)
+            print(f"✅ پیام خودکار در کانال ارسال شد. ({datetime.now().strftime('%H:%M:%S')})")
+        except Exception as e:
+            print(f"❌ خطا در ارسال خودکار به کانال: {e}")
+            
+        time.sleep(60)
+
 # ----------------- متن‌ها و پنل‌ها -----------------
 def get_rules_text():
     return (
@@ -140,7 +159,6 @@ def main_panel(user_id):
         types.InlineKeyboardButton("📞 ارتباط با پشتیبانی", callback_data="support"),
         types.InlineKeyboardButton("📢 تبلیغات", callback_data="advertise")
     )
-    # بررسی اینکه آیا کاربر همان ادمین است یا خیر (با آیدی عددی)
     if user_id == ADMIN_USER_ID:
         markup.add(types.InlineKeyboardButton("📣 ارسال پیام همگانی", callback_data="admin_broadcast"))
         markup.add(types.InlineKeyboardButton("📊 آمار کاربران", callback_data="admin_stats"))
@@ -227,13 +245,11 @@ def callback(call):
         bot.answer_callback_query(call.id, "⏳ در حال دریافت اطلاعات...")
 
     try:
-        # ----------------- بخش آمار کاربران -----------------
         if call.data == "admin_stats":
             if user_id == ADMIN_USER_ID:
                 total_users = len(db["users"])
                 total_invites = sum(user.get("invites", 0) for user in db["users"].values())
                 total_tokens = len(db["tokens"])
-                
                 stats_text = (
                     "📊 <b>آمار کاربران ربات</b>\n\n"
                     f"👥 تعداد کل کاربران: <b>{total_users}</b> نفر\n"
@@ -246,7 +262,6 @@ def callback(call):
                 bot.answer_callback_query(call.id, "❌ شما دسترسی به این بخش ندارید.", show_alert=True)
             return
 
-        # ----------------- بخش ارسال پیام همگانی -----------------
         if call.data == "admin_broadcast":
             if user_id == ADMIN_USER_ID:
                 user_states[user_id] = 'waiting_for_broadcast'
@@ -342,13 +357,11 @@ def callback(call):
 def fallback(message):
     user_id = message.from_user.id
 
-    # لغو عملیات برای ادمین
     if message.text == "/cancel" and user_id == ADMIN_USER_ID:
         if user_id in user_states: del user_states[user_id]
         bot.reply_to(message, "❌ عملیات لغو شد.", reply_markup=main_panel(user_id))
         return
 
-    # ارسال همگانی
     if user_id in user_states and user_states[user_id] == 'waiting_for_broadcast':
         if user_id == ADMIN_USER_ID:
             bot.reply_to(message, "⏳ در حال ارسال پیام به تمامی کاربران... لطفاً صبر کنید.")
@@ -367,7 +380,6 @@ def fallback(message):
             del user_states[user_id]
         return
 
-    # تبدیل ارز
     if user_id in user_states and user_states[user_id] in COINS:
         coin_id = user_states[user_id]
         coin_info = COINS[coin_id]
@@ -401,6 +413,9 @@ def fallback(message):
     else:
         bot.reply_to(message, "برای استفاده از ربات، از دکمه‌های ربات استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel(user_id))
 
-keep_alive()
-print("✅ ربات با قابلیت آمار کاربران روشن شد...")
-bot.infinity_polling()
+# ----------------- شروع ربات -----------------
+if __name__ == '__main__':
+    keep_alive()
+    threading.Thread(target=auto_post_prices, daemon=True).start()
+    print("✅ ربات با سیستم ارسال خودکار به کانال @testhon_arz روشن شد...")
+    bot.infinity_polling()
