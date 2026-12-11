@@ -163,7 +163,8 @@ def main_panel(user_id):
         types.InlineKeyboardButton("📞 پشتیبانی", callback_data="support"),
         types.InlineKeyboardButton("📢 تبلیغات", callback_data="advertise")
     )
-    if user_id == ADMIN_USER_ID:
+    # 👇 اصلاح شرط ادمین با تبدیل به رشته (String)
+    if str(user_id) == str(ADMIN_USER_ID):
         markup.add(types.InlineKeyboardButton("📣 ارسال پیام همگانی", callback_data="admin_broadcast"))
         markup.add(types.InlineKeyboardButton("📊 آمار کاربران", callback_data="admin_stats"))
     return markup
@@ -180,7 +181,6 @@ def convert_coin_panel():
     markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data="back_to_main"))
     return markup
 
-# 👇 منوی بازار آگهی (دکمه آگهی‌های من اضافه شد)
 def market_panel():
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(
@@ -259,6 +259,40 @@ def callback(call):
         return
 
     try:
+        # ----------------- بخش مدیریت -----------------
+        if call.data == "admin_stats":
+            if str(user_id) == str(ADMIN_USER_ID):
+                total_users = len(list(users_col.find({})))
+                total_invites = sum(u.get("invites", 0) for u in users_col.find({}))
+                total_tokens = len(list(db['tokens'].find({})))
+                stats_text = (
+                    "📊 <b>آمار کاربران ربات</b>\n\n"
+                    f"👥 تعداد کل کاربران: <b>{total_users}</b> نفر\n"
+                    f"🤝 تعداد کل دعوت‌های موفق: <b>{total_invites}</b> نفر\n"
+                    f"🎁 تعداد توکن‌های صادر شده: <b>{total_tokens}</b> عدد\n\n"
+                    "<i>* این آمار بر اساس دیتابیس فعلی ربات به‌روزرسانی می‌شود.</i>"
+                )
+                bot.edit_message_text(stats_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=back_menu())
+            else:
+                bot.answer_callback_query(call.id, "❌ شما دسترسی به این بخش ندارید.", show_alert=True)
+            return
+
+        if call.data == "admin_broadcast":
+            if str(user_id) == str(ADMIN_USER_ID):
+                user_states[user_id] = 'waiting_for_broadcast'
+                bot.edit_message_text(
+                    "📣 <b>ارسال پیام همگانی</b>\n\n"
+                    "لطفاً پیام مورد نظر خود (متن، عکس یا هر چیزی) را ارسال کنید تا برای تمامی کاربران ربات ارسال شود.\n\n"
+                    "⚠️ برای انصراف دستور /cancel را بزنید.",
+                    chat_id=call.message.chat.id,
+                    message_id=call.message.message_id,
+                    parse_mode="HTML",
+                    reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 انصراف", callback_data="back_to_main"))
+                )
+            else:
+                bot.answer_callback_query(call.id, "❌ شما دسترسی به این بخش ندارید.", show_alert=True)
+            return
+
         # ----------------- بخش حساب کاربری -----------------
         if call.data == "my_profile":
             user = users_col.find_one({"user_id": user_id_str})
@@ -280,7 +314,6 @@ def callback(call):
             market_text = "🛒 <b>بازار آگهی‌های تستون</b>\n\nدر این بخش می‌توانید آگهی خرید یا فروش ارز دیجیتال خود را ثبت کنید یا آگهی‌های دیگران را ببینید."
             bot.edit_message_text(market_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=market_panel())
             
-        # 👇 نمایش آگهی‌ها (با دکمه حذف)
         elif call.data == "view_ads" or call.data == "my_ads":
             query = {"status": "approved"}
             if call.data == "my_ads":
@@ -305,27 +338,20 @@ def callback(call):
                 )
                 
                 # فقط اگه کاربر صاحب آگهی بود یا ادمین بود، دکمه برداشتن آگهی رو نشون بده
-                if ad['user_id'] == user_id_str or user_id == ADMIN_USER_ID:
+                if ad['user_id'] == user_id_str or str(user_id) == str(ADMIN_USER_ID):
                     markup.add(types.InlineKeyboardButton(f"🗑 برداشتن آگهی {ad['coin']}", callback_data=f"del_ad_{ad['_id']}"))
             
             markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data="market_menu"))
             bot.edit_message_text(text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=markup)
 
-        # 👇 حذف آگهی (برداشتن)
         elif call.data.startswith("del_ad_"):
             ad_id = call.data.split("_")[2]
             ad = ads_col.find_one({"_id": ObjectId(ad_id)})
             
             if ad:
-                # بررسی دسترسی (صاحب آگهی یا ادمین)
-                if ad['user_id'] == user_id_str or user_id == ADMIN_USER_ID:
+                if ad['user_id'] == user_id_str or str(user_id) == str(ADMIN_USER_ID):
                     ads_col.delete_one({"_id": ObjectId(ad_id)})
                     bot.answer_callback_query(call.id, "✅ آگهی با موفقیت برداشته شد.", show_alert=True)
-                    
-                    # اگه پیام توی بخش آگهی‌های من بود، دوباره لیست رو لود کن
-                    if call.message.text == "📭 در حال حاضر هیچ آگهی فعالی وجود ندارد.":
-                        pass # به هر حال رفرش میشه
-                    # رفرش کردن لیست
                     call.data = "view_ads"
                     callback(call)
                 else:
@@ -342,9 +368,8 @@ def callback(call):
             user_states[user_id] = {"state": "ad_coin", "type": ad_type}
             bot.edit_message_text("سکه یا ارز مورد نظر خود را بنویسید (مثلاً: USDT، BTC، TON):", chat_id=call.message.chat.id, message_id=call.message.message_id, reply_markup=back_menu("market_menu"))
             
-        # تایید یا رد آگهی توسط ادمین
         elif call.data.startswith("approve_ad_"):
-            if user_id == ADMIN_USER_ID:
+            if str(user_id) == str(ADMIN_USER_ID):
                 ad_id = call.data.split("_")[2]
                 ads_col.update_one({"_id": ObjectId(ad_id)}, {"$set": {"status": "approved"}})
                 ad = ads_col.find_one({"_id": ObjectId(ad_id)})
@@ -353,7 +378,7 @@ def callback(call):
                 except: pass
 
         elif call.data.startswith("reject_ad_"):
-            if user_id == ADMIN_USER_ID:
+            if str(user_id) == str(ADMIN_USER_ID):
                 ad_id = call.data.split("_")[2]
                 ads_col.update_one({"_id": ObjectId(ad_id)}, {"$set": {"status": "rejected"}})
                 ad = ads_col.find_one({"_id": ObjectId(ad_id)})
@@ -369,7 +394,16 @@ def callback(call):
                 if "message is not modified" not in str(e): pass
             
         elif call.data == "rules":
-            rules = "📜 <b>قوانین ربات</b>\n\n1- ربات هر 1 دقیقه آپدیت می‌شود 🔁\n2- مدیریت هیچ مسئولیتی در قبال ترید شما ندارد 🔴\n3- در بازار آگهی‌ها، مسئولیت معامله با خود شماست. کلاهبرداری = مسدودی 🚫"
+            # 👇 متن قوانین جدید با اضافه شدن ۳ بند
+            rules = (
+                "📜 <b>قوانین ربات تستون</b>\n\n"
+                "1- ربات هر 1 دقیقه آپدیت می‌شود 🔁\n\n"
+                "2- مدیریت هیچ مسئولیتی در قبال ترید شما ندارد 🔴\n\n"
+                "3- در بازار آگهی‌ها، مسئولیت معامله با خود شماست. کلاهبرداری = مسدودی 🚫\n\n"
+                "4- تیم تستون بات هیچگونه مسئولیتی در قبال معاملات ارزی شما به واسطه آگهی‌های فروش ندارد، پیشنهاد می‌شود معامله را بعد از دیدن آگهی به واسطه یک فرد معتبر و واسطه معتبر انجام دهید ⚠️\n\n"
+                "5- بعد از خرید یا فروش، آگهی خرید یا آگهی فروش خود را بردارید 🗑\n\n"
+                "6- آگهی شما نیاز به تأیید مدیریت دارد و بعد از تایید در لیست آگهی‌ها قرار می‌گیرد ✅"
+            )
             bot.edit_message_text(rules, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=back_menu())
 
         elif call.data == "referral_menu":
@@ -416,6 +450,31 @@ def callback(call):
 def fallback(message):
     user_id = message.from_user.id
     user_id_str = str(user_id)
+
+    # لغو عملیات برای ادمین
+    if message.text == "/cancel" and str(user_id) == str(ADMIN_USER_ID):
+        if user_id in user_states: del user_states[user_id]
+        bot.reply_to(message, "❌ عملیات لغو شد.", reply_markup=main_panel(user_id))
+        return
+
+    # ارسال همگانی
+    if user_id in user_states and user_states[user_id] == 'waiting_for_broadcast':
+        if str(user_id) == str(ADMIN_USER_ID):
+            bot.reply_to(message, "⏳ در حال ارسال پیام به تمامی کاربران... لطفاً صبر کنید.")
+            success = 0
+            failed = 0
+            all_users = list(users_col.find({}))
+            for u in all_users:
+                try:
+                    bot.copy_message(chat_id=u['user_id'], from_chat_id=message.chat.id, message_id=message.message_id)
+                    success += 1
+                    time.sleep(0.05) 
+                except Exception:
+                    failed += 1
+            report = f"✅ <b>ارسال همگانی پایان یافت!</b>\n\n📬 ارسال موفق: {success} نفر\n🚫 ارسال ناموفق (ربات را بلاک کرده‌اند): {failed} نفر"
+            bot.reply_to(message, report, parse_mode="HTML", reply_markup=main_panel(user_id))
+            del user_states[user_id]
+        return
 
     # 1. فرآیند ثبت آگهی
     if user_id in user_states and isinstance(user_states[user_id], dict):
