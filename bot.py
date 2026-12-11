@@ -37,7 +37,7 @@ COINS = {
 
 # اتصال به دیتابیس
 try:
-    client = MongoClient(MONGO_URI)
+    client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=30000, connectTimeoutMS=30000, socketTimeoutMS=30000, tlsAllowInvalidCertificates=True)
     db = client['testhon_bot']
     users_col = db['users']
     ads_col = db['ads']
@@ -180,11 +180,13 @@ def convert_coin_panel():
     markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data="back_to_main"))
     return markup
 
+# 👇 منوی بازار آگهی (دکمه آگهی‌های من اضافه شد)
 def market_panel():
     markup = types.InlineKeyboardMarkup(row_width=1)
     markup.add(
         types.InlineKeyboardButton("📝 ثبت آگهی جدید", callback_data="create_ad"),
         types.InlineKeyboardButton("📋 مشاهده تمام آگهی‌ها", callback_data="view_ads"),
+        types.InlineKeyboardButton("📂 آگهی‌های من", callback_data="my_ads"),
         types.InlineKeyboardButton("🔙 برگشت به منو", callback_data="back_to_main")
     )
     return markup
@@ -278,13 +280,20 @@ def callback(call):
             market_text = "🛒 <b>بازار آگهی‌های تستون</b>\n\nدر این بخش می‌توانید آگهی خرید یا فروش ارز دیجیتال خود را ثبت کنید یا آگهی‌های دیگران را ببینید."
             bot.edit_message_text(market_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=market_panel())
             
-        elif call.data == "view_ads":
-            ads = list(ads_col.find({"status": "approved"}).sort("_id", -1).limit(10))
+        # 👇 نمایش آگهی‌ها (با دکمه حذف)
+        elif call.data == "view_ads" or call.data == "my_ads":
+            query = {"status": "approved"}
+            if call.data == "my_ads":
+                query = {"user_id": user_id_str}
+                
+            ads = list(ads_col.find(query).sort("_id", -1).limit(10))
             if not ads:
                 bot.edit_message_text("📭 در حال حاضر هیچ آگهی فعالی وجود ندارد.", chat_id=call.message.chat.id, message_id=call.message.message_id, reply_markup=market_panel())
                 return
             
-            text = "📋 <b>آخرین آگهی‌های بازار:</b>\n\n"
+            text = "📋 <b>لیست آگهی‌ها:</b>\n\n"
+            markup = types.InlineKeyboardMarkup(row_width=1)
+            
             for ad in ads:
                 type_fa = "🟢 خرید" if ad['type'] == "buy" else "🔴 فروش"
                 text += (
@@ -294,7 +303,33 @@ def callback(call):
                     f"👤 ثبت‌کننده: @{ad.get('username', 'ندارد')}\n"
                     f"➖➖➖➖➖➖➖➖\n"
                 )
-            bot.edit_message_text(text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=market_panel())
+                
+                # فقط اگه کاربر صاحب آگهی بود یا ادمین بود، دکمه برداشتن آگهی رو نشون بده
+                if ad['user_id'] == user_id_str or user_id == ADMIN_USER_ID:
+                    markup.add(types.InlineKeyboardButton(f"🗑 برداشتن آگهی {ad['coin']}", callback_data=f"del_ad_{ad['_id']}"))
+            
+            markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data="market_menu"))
+            bot.edit_message_text(text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=markup)
+
+        # 👇 حذف آگهی (برداشتن)
+        elif call.data.startswith("del_ad_"):
+            ad_id = call.data.split("_")[2]
+            ad = ads_col.find_one({"_id": ObjectId(ad_id)})
+            
+            if ad:
+                # بررسی دسترسی (صاحب آگهی یا ادمین)
+                if ad['user_id'] == user_id_str or user_id == ADMIN_USER_ID:
+                    ads_col.delete_one({"_id": ObjectId(ad_id)})
+                    bot.answer_callback_query(call.id, "✅ آگهی با موفقیت برداشته شد.", show_alert=True)
+                    
+                    # اگه پیام توی بخش آگهی‌های من بود، دوباره لیست رو لود کن
+                    if call.message.text == "📭 در حال حاضر هیچ آگهی فعالی وجود ندارد.":
+                        pass # به هر حال رفرش میشه
+                    # رفرش کردن لیست
+                    call.data = "view_ads"
+                    callback(call)
+                else:
+                    bot.answer_callback_query(call.id, "❌ شما اجازه حذف این آگهی را ندارید.", show_alert=True)
 
         elif call.data == "create_ad":
             user_states[user_id] = {"state": "ad_type"}
