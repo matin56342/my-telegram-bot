@@ -32,6 +32,7 @@ def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
     
+    # اگر اطلاعات از کش موجود بود، از آن استفاده کن
     if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
         return cached_data
         
@@ -39,23 +40,26 @@ def get_crypto_prices():
     url = f"https://api.coinlore.net/api/ticker/?id={ids}"
     
     try:
-        response = requests.get(url, timeout=10)
+        response = requests.get(url, timeout=15)
         response.raise_for_status()
         data = response.json()
+        
         result = {}
         for item in data:
             result[item['id']] = item
+            
         cached_data = result
         last_fetch_time = current_time
         return result
     except Exception as e:
         print(f"API Error: {e}")
-        last_fetch_time = current_time # زمان رو آپدیت میکنیم تا ارور تکراری نده
+        last_fetch_time = current_time 
         return cached_data 
 
 def build_price_message():
     global last_fetch_time
     data = get_crypto_prices()
+    
     if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
 
@@ -64,10 +68,13 @@ def build_price_message():
     for coin_id, symbol in COINS.items():
         if coin_id in data:
             item = data[coin_id]
-            price = float(item['price_usd'])
-            change = float(item['percent_change_24h'])
-            market_cap = float(item['market_cap_usd'])
-            
+            try:
+                price = float(item['price_usd']) if item['price_usd'] else 0.0
+                change = float(item['percent_change_24h']) if item['percent_change_24h'] else 0.0
+                market_cap = float(item['market_cap_usd']) if item['market_cap_usd'] else 0.0
+            except:
+                continue
+                
             if change > 0:
                 change_icon = "🟢"; sign = "+"
             elif change < 0:
@@ -159,12 +166,6 @@ def start(message):
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
-    # 1. اول به کال‌بک پاسخ می‌دهیم تا لودینگ دکمه بسته شود
-    try:
-        bot.answer_callback_query(call.id)
-    except:
-        pass
-
     # بررسی جوین اجباری
     if call.data == "check_join":
         if is_user_member(call.from_user.id):
@@ -184,15 +185,27 @@ def callback(call):
         target_user_id = int(call.data.split("_")[1])
         admin_reply_state[call.from_user.id] = target_user_id
         bot.send_message(call.from_user.id, "لطفاً پاسخ خود را برای این کاربر بنویسید:")
+        bot.answer_callback_query(call.id)
         return
 
-    # هندل کردن دکمه‌های پنل اصلی با try/except
+    # نمایش لودینگ برای دکمه‌های قیمت
+    if call.data in ["crypto_prices", "refresh_crypto"]:
+        bot.answer_callback_query(call.id, "⏳ در حال دریافت اطلاعات از سرور...")
+
     try:
         if call.data == "crypto_prices" or call.data == "refresh_crypto":
             global last_fetch_time
             if call.data == "refresh_crypto":
-                last_fetch_time = 0
-            bot.edit_message_text(build_price_message(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel())
+                last_fetch_time = 0 # اجبار به دریافت جدید
+            
+            msg_text = build_price_message()
+            
+            # اگر متن دقیقا برابر با متن قبلی بود، تلگرام خطا میده. این خطا رو نادیده میگیریم
+            try:
+                bot.edit_message_text(msg_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel())
+            except Exception as e:
+                if "message is not modified" not in str(e):
+                    bot.send_message(call.message.chat.id, f"خطا در ویرایش پیام: {str(e)}")
             
         elif call.data == "rules":
             bot.edit_message_text(get_rules_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel())
@@ -217,8 +230,10 @@ def callback(call):
             bot.edit_message_text("📋 <b>منوی اصلی:</b>", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel())
             
     except Exception as e:
-        # اگر پیام تغییر نکرده بود (تکراری بود)، ربات کرش نمیکند
-        print(f"Callback Edit Error: {e}")
+        print(f"Callback Main Error: {e}")
+        try:
+            bot.answer_callback_query(call.id, f"خطای سیستمی: {str(e)[:50]}", show_alert=True)
+        except: pass
 
 @bot.message_handler(func=lambda m: True)
 def fallback(message):
