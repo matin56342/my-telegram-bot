@@ -143,6 +143,7 @@ def main_panel(user_id):
     # بررسی اینکه آیا کاربر همان ادمین است یا خیر (با آیدی عددی)
     if user_id == ADMIN_USER_ID:
         markup.add(types.InlineKeyboardButton("📣 ارسال پیام همگانی", callback_data="admin_broadcast"))
+        markup.add(types.InlineKeyboardButton("📊 آمار کاربران", callback_data="admin_stats"))
     return markup
 
 def sub_panel():
@@ -226,6 +227,26 @@ def callback(call):
         bot.answer_callback_query(call.id, "⏳ در حال دریافت اطلاعات...")
 
     try:
+        # ----------------- بخش آمار کاربران -----------------
+        if call.data == "admin_stats":
+            if user_id == ADMIN_USER_ID:
+                total_users = len(db["users"])
+                total_invites = sum(user.get("invites", 0) for user in db["users"].values())
+                total_tokens = len(db["tokens"])
+                
+                stats_text = (
+                    "📊 <b>آمار کاربران ربات</b>\n\n"
+                    f"👥 تعداد کل کاربران: <b>{total_users}</b> نفر\n"
+                    f"🤝 تعداد کل دعوت‌های موفق: <b>{total_invites}</b> نفر\n"
+                    f"🎁 تعداد توکن‌های صادر شده: <b>{total_tokens}</b> عدد\n\n"
+                    "<i>* این آمار بر اساس دیتابیس فعلی ربات به‌روزرسانی می‌شود.</i>"
+                )
+                bot.edit_message_text(stats_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=sub_panel())
+            else:
+                bot.answer_callback_query(call.id, "❌ شما دسترسی به این بخش ندارید.", show_alert=True)
+            return
+
+        # ----------------- بخش ارسال پیام همگانی -----------------
         if call.data == "admin_broadcast":
             if user_id == ADMIN_USER_ID:
                 user_states[user_id] = 'waiting_for_broadcast'
@@ -381,5 +402,5 @@ def fallback(message):
         bot.reply_to(message, "برای استفاده از ربات، از دکمه‌های ربات استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel(user_id))
 
 keep_alive()
-print("✅ ربات با قابلیت ارسال پیام همگانی روشن شد...")
+print("✅ ربات با قابلیت آمار کاربران روشن شد...")
 bot.infinity_polling()
