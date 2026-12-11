@@ -12,12 +12,11 @@ bot = telebot.TeleBot(TOKEN)
 CHANNEL_USERNAME = "@testhon_channel" 
 ADMIN_USERNAME = "Spider_ff1"
 
-# لیست ۲۰ ارز
+# لیست اصلاح شده به ۱۳ ارز
 COINS = {
     "90": "BTC", "80": "ETH", "2710": "BNB", "48543": "SOL", "58": "XRP", 
     "257": "ADA", "2": "DOGE", "2713": "TRX", "41553": "DOT", "1": "LTC",
-    "27500": "SHIB", "44883": "AVAX", "44097": "LINK", "3890": "MATIC", "33566": "UNI",
-    "32351": "ATOM", "36016": "XLM", "34290": "ETC", "40067": "FIL", "36368": "NEAR"
+    "27500": "SHIB", "44883": "AVAX", "44097": "LINK"
 }
 
 CACHE_DURATION = 60
@@ -32,7 +31,6 @@ def get_crypto_prices():
     global cached_data, last_fetch_time
     current_time = time.time()
     
-    # اگر اطلاعات از کش موجود بود، از آن استفاده کن
     if cached_data and (current_time - last_fetch_time < CACHE_DURATION):
         return cached_data
         
@@ -40,14 +38,12 @@ def get_crypto_prices():
     url = f"https://api.coinlore.net/api/ticker/?id={ids}"
     
     try:
-        response = requests.get(url, timeout=15)
+        response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
-        
         result = {}
         for item in data:
             result[item['id']] = item
-            
         cached_data = result
         last_fetch_time = current_time
         return result
@@ -59,11 +55,10 @@ def get_crypto_prices():
 def build_price_message():
     global last_fetch_time
     data = get_crypto_prices()
-    
     if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
 
-    message = "📊 <b>قیمت لحظه‌ای ۲۰ ارز دیجیتال برتر (دلار)</b>\n\n"
+    message = "📊 <b>قیمت لحظه‌ای ۱۳ ارز دیجیتال برتر (دلار)</b>\n\n"
     
     for coin_id, symbol in COINS.items():
         if coin_id in data:
@@ -166,7 +161,6 @@ def start(message):
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
-    # بررسی جوین اجباری
     if call.data == "check_join":
         if is_user_member(call.from_user.id):
             try: bot.delete_message(call.message.chat.id, call.message.message_id)
@@ -180,7 +174,6 @@ def callback(call):
         bot.answer_callback_query(call.id, "⚠️ لطفاً ابتدا در کانال عضو شوید.", show_alert=True)
         return
 
-    # هندل کردن دکمه پاسخ ادمین
     if call.data.startswith("reply_"):
         target_user_id = int(call.data.split("_")[1])
         admin_reply_state[call.from_user.id] = target_user_id
@@ -188,7 +181,6 @@ def callback(call):
         bot.answer_callback_query(call.id)
         return
 
-    # نمایش لودینگ برای دکمه‌های قیمت
     if call.data in ["crypto_prices", "refresh_crypto"]:
         bot.answer_callback_query(call.id, "⏳ در حال دریافت اطلاعات از سرور...")
 
@@ -196,16 +188,14 @@ def callback(call):
         if call.data == "crypto_prices" or call.data == "refresh_crypto":
             global last_fetch_time
             if call.data == "refresh_crypto":
-                last_fetch_time = 0 # اجبار به دریافت جدید
+                last_fetch_time = 0 
             
             msg_text = build_price_message()
-            
-            # اگر متن دقیقا برابر با متن قبلی بود، تلگرام خطا میده. این خطا رو نادیده میگیریم
             try:
                 bot.edit_message_text(msg_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel())
             except Exception as e:
                 if "message is not modified" not in str(e):
-                    bot.send_message(call.message.chat.id, f"خطا در ویرایش پیام: {str(e)}")
+                    pass
             
         elif call.data == "rules":
             bot.edit_message_text(get_rules_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="HTML", reply_markup=main_panel())
@@ -231,9 +221,6 @@ def callback(call):
             
     except Exception as e:
         print(f"Callback Main Error: {e}")
-        try:
-            bot.answer_callback_query(call.id, f"خطای سیستمی: {str(e)[:50]}", show_alert=True)
-        except: pass
 
 @bot.message_handler(func=lambda m: True)
 def fallback(message):
@@ -261,12 +248,17 @@ def fallback(message):
                 f"🔗 یوزرنیم: @{message.from_user.username if message.from_user.username else 'ندارد'}\n\n"
                 f"💬 متن پیام:\n{message.text}"
             )
+            # تلاش برای ارسال به ادمین
             bot.send_message(f"@{ADMIN_USERNAME}", admin_msg, parse_mode="HTML", reply_markup=markup)
-            
             bot.reply_to(message, "✅ پیام شما ارسال شد. به زودی پاسخ داده می‌شود.", reply_markup=main_panel())
+            
         except Exception as e:
-            bot.reply_to(message, "❌ متأسفانه در ارسال پیام خطایی رخ داد. لطفاً بعدا تلاش کنید.")
-            print(f"Support Error: {e}")
+            error_msg = str(e)
+            print(f"Support Error: {error_msg}")
+            if "bot can't initiate conversation with a user" in error_msg:
+                bot.reply_to(message, "❌ مدیر ربات هنوز ربات را استارت نکرده است (روی /start کلیک نکرده).", reply_markup=main_panel())
+            else:
+                bot.reply_to(message, f"❌ متأسفانه در ارسال پیام خطایی رخ داد.", reply_markup=main_panel())
             
         del user_states[user_id]
         return
