@@ -9,25 +9,24 @@ from datetime import datetime
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
-# آیدی کانال جوین اجباری
 CHANNEL_USERNAME = "@testhon_channel" 
+ADMIN_USERNAME = "Spider_ff1" # آیدی تلگرام ادمین
 
+# لیست ۲۰ ارز (۱۰ ارز قبلی + ۱۰ ارز جدید)
 COINS = {
-    "90": "BTC",
-    "80": "ETH",
-    "2710": "BNB",
-    "48543": "SOL",
-    "58": "XRP",
-    "257": "ADA",
-    "2": "DOGE",
-    "2713": "TRX",
-    "41553": "DOT",
-    "1": "LTC"
+    "90": "BTC", "80": "ETH", "2710": "BNB", "48543": "SOL", "58": "XRP", 
+    "257": "ADA", "2": "DOGE", "2713": "TRX", "41553": "DOT", "1": "LTC",
+    "27500": "SHIB", "44883": "AVAX", "44097": "LINK", "3890": "MATIC", "33566": "UNI",
+    "32351": "ATOM", "36016": "XLM", "34290": "ETC", "40067": "FIL", "36368": "NEAR"
 }
 
 CACHE_DURATION = 60
 cached_data = None
 last_fetch_time = 0
+
+# دیکشنری برای مدیریت وضعیت چت پشتیبانی
+user_states = {}
+admin_reply_state = {}
 
 # ----------------- توابع دریافت قیمت -----------------
 def get_crypto_prices():
@@ -44,11 +43,9 @@ def get_crypto_prices():
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
-        
         result = {}
         for item in data:
             result[item['id']] = item
-            
         cached_data = result
         last_fetch_time = current_time
         return result
@@ -62,7 +59,7 @@ def build_price_message():
     if not data:
         return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد. لطفاً بعداً تلاش کنید."
 
-    message = "📊 *قیمت لحظه‌ای ارزهای دیجیتال (دلار)*\n\n"
+    message = "📊 *قیمت لحظه‌ای ۲۰ ارز دیجیتال برتر (دلار)*\n\n"
     
     for coin_id, symbol in COINS.items():
         if coin_id in data:
@@ -72,28 +69,19 @@ def build_price_message():
             market_cap = float(item['market_cap_usd'])
             
             if change > 0:
-                change_icon = "🟢"
-                sign = "+"
+                change_icon = "🟢"; sign = "+"
             elif change < 0:
-                change_icon = "🔴"
-                sign = ""
+                change_icon = "🔴"; sign = ""
             else:
-                change_icon = "⚪"
-                sign = ""
+                change_icon = "⚪"; sign = ""
                 
-            if price >= 1_000_000:
-                price_str = f"${price:,.0f}"
-            elif price >= 1:
-                price_str = f"${price:,.2f}"
-            else:
-                price_str = f"${price:,.4f}"
+            if price >= 1_000_000: price_str = f"${price:,.0f}"
+            elif price >= 1: price_str = f"${price:,.2f}"
+            else: price_str = f"${price:,.4f}"
                 
-            if market_cap >= 1_000_000_000:
-                mcap_str = f"${market_cap/1_000_000_000:.1f}B"
-            elif market_cap >= 1_000_000:
-                mcap_str = f"${market_cap/1_000_000:.0f}M"
-            else:
-                mcap_str = f"${market_cap:,.0f}"
+            if market_cap >= 1_000_000_000: mcap_str = f"${market_cap/1_000_000_000:.1f}B"
+            elif market_cap >= 1_000_000: mcap_str = f"${market_cap/1_000_000:.0f}M"
+            else: mcap_str = f"${market_cap:,.0f}"
                 
             message += (
                 f"*{symbol}* | {price_str}\n"
@@ -101,14 +89,8 @@ def build_price_message():
                 f"   مارکت‌کپ: {mcap_str}\n\n"
             )
             
-    if last_fetch_time > 0:
-        time_str = datetime.fromtimestamp(last_fetch_time).strftime('%Y-%m-%d %H:%M:%S')
-    else:
-        time_str = "نامشخص"
-        
-    message += f"🕒 _آخرین بروزرسانی: {time_str}_\n"
-    message += "🌐 _منبع: CoinLore_"
-    
+    time_str = datetime.fromtimestamp(last_fetch_time).strftime('%Y-%m-%d %H:%M:%S') if last_fetch_time > 0 else "نامشخص"
+    message += f"🕒 _آخرین بروزرسانی: {time_str}_\n🌐 _منبع: CoinLore_"
     return message
 
 # ----------------- متن‌های ربات -----------------
@@ -122,20 +104,27 @@ def get_rules_text():
 
 def get_about_text():
     return (
-        "ℹ️ *درباره ربات*\n\n"
+        "ℹ️ *درباره ما*\n\n"
         "تیم ما متشکل از ابتدایی ترین ابزار ها می باشد ، این ربات پروژه ای برنامه ریزی شده برای نشان دادن لحظه ای قیمت کریپتو و بازار ارز می باشد ، تمامی عوامل و سرور ها 24 ساعته روی سیستم تمرکز دارند ، الویت سازنده در این ربات افزایش دقت در نمودار ارزها می باشد 🌀\n\n"
         "از تمامی کاربران تشکر میکنیم که تستون بات را انتخاب کردند 🌀"
     )
 
-# ----------------- پنل شیشه‌ای -----------------
+# ----------------- پنل‌ها -----------------
 def main_panel():
     markup = types.InlineKeyboardMarkup(row_width=2)
-    btn_prices = types.InlineKeyboardButton("💰 قیمت لحظه‌ای", callback_data="crypto_prices")
-    btn_refresh = types.InlineKeyboardButton("🔄 به‌روزرسانی", callback_data="refresh_crypto")
-    btn_rules = types.InlineKeyboardButton("📜 قوانین", callback_data="rules")
-    btn_about = types.InlineKeyboardButton("ℹ️ درباره ربات", callback_data="about")
-    
-    markup.add(btn_prices, btn_refresh, btn_rules, btn_about)
+    markup.add(
+        types.InlineKeyboardButton("💰 قیمت لحظه‌ای", callback_data="crypto_prices"),
+        types.InlineKeyboardButton("🔄 به‌روزرسانی", callback_data="refresh_crypto"),
+        types.InlineKeyboardButton("📜 قوانین", callback_data="rules"),
+        types.InlineKeyboardButton("ℹ️ درباره ما", callback_data="about"),
+        types.InlineKeyboardButton("📞 ارتباط با پشتیبانی", callback_data="support"),
+        types.InlineKeyboardButton("📢 تبلیغات", callback_data="advertise")
+    )
+    return markup
+
+def sub_panel():
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data="back_to_main"))
     return markup
 
 # ----------------- سیستم جوین اجباری -----------------
@@ -143,8 +132,7 @@ def is_user_member(user_id):
     try:
         member = bot.get_chat_member(CHANNEL_USERNAME, user_id)
         return member.status in ['member', 'administrator', 'creator']
-    except Exception as e:
-        print(f"Error checking membership: {e}")
+    except Exception:
         return False
 
 def send_join_warning(chat_id):
@@ -152,7 +140,6 @@ def send_join_warning(chat_id):
     channel_link = f"https://t.me/{CHANNEL_USERNAME.lstrip('@')}"
     markup.add(types.InlineKeyboardButton("📢 عضویت در کانال", url=channel_link))
     markup.add(types.InlineKeyboardButton("✅ عضو شدم", callback_data="check_join"))
-    
     text = "⚠️ برای بهره‌مندی از قابلیت‌های ربات، ابتدا باید در کانال زیر عضو شوید.\n\nپس از عضویت، روی دکمه «✅ عضو شدم» بزنید."
     bot.send_message(chat_id, text, reply_markup=markup)
 
@@ -172,65 +159,104 @@ def start(message):
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
+    # بررسی جوین اجباری
     if call.data == "check_join":
         if is_user_member(call.from_user.id):
             bot.delete_message(call.message.chat.id, call.message.message_id)
             start(call.message) 
         else:
-            bot.answer_callback_query(call.id, "❌ شما هنوز در کانال عضو نشده‌اید! لطفا ابتدا عضو شوید.", show_alert=True)
+            bot.answer_callback_query(call.id, "❌ شما هنوز در کانال عضو نشده‌اید!", show_alert=True)
         return
 
     if not is_user_member(call.from_user.id):
         bot.answer_callback_query(call.id, "⚠️ لطفاً ابتدا در کانال عضو شوید.", show_alert=True)
         return
 
-    if call.data == "crypto_prices":
-        bot.edit_message_text(
-            build_price_message(),
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            parse_mode="Markdown",
-            reply_markup=main_panel()
-        )
-        
-    elif call.data == "refresh_crypto":
+    # هندل کردن دکمه پاسخ ادمین
+    if call.data.startswith("reply_"):
+        target_user_id = int(call.data.split("_")[1])
+        admin_reply_state[call.from_user.id] = target_user_id
+        bot.send_message(call.from_user.id, "لطفاً پاسخ خود را برای این کاربر بنویسید:")
+        bot.answer_callback_query(call.id)
+        return
+
+    # دکمه‌های پنل اصلی
+    if call.data == "crypto_prices" or call.data == "refresh_crypto":
         global last_fetch_time
-        last_fetch_time = 0 
-        bot.edit_message_text(
-            build_price_message(),
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            parse_mode="Markdown",
-            reply_markup=main_panel()
-        )
+        if call.data == "refresh_crypto":
+            last_fetch_time = 0
+        bot.edit_message_text(build_price_message(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="Markdown", reply_markup=main_panel())
         
     elif call.data == "rules":
-        bot.edit_message_text(
-            get_rules_text(),
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            parse_mode="Markdown",
-            reply_markup=main_panel()
-        )
+        bot.edit_message_text(get_rules_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="Markdown", reply_markup=main_panel())
         
     elif call.data == "about":
-        bot.edit_message_text(
-            get_about_text(),
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            parse_mode="Markdown",
-            reply_markup=main_panel()
+        bot.edit_message_text(get_about_text(), chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="Markdown", reply_markup=main_panel())
+
+    elif call.data == "advertise":
+        adv_text = (
+            "📢 *تبلیغات*\n\n"
+            "برای ثبت تبلیغ در ربات به صورت جوین اجباری با آیدی زیر در پی وی ارتباط برقرار کنید.\n\n"
+            f"👤 @{ADMIN_USERNAME}"
         )
+        bot.edit_message_text(adv_text, chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="Markdown", reply_markup=sub_panel())
+
+    elif call.data == "support":
+        user_states[call.from_user.id] = 'waiting_for_support'
+        bot.edit_message_text("📞 *ارتباط با پشتیبانی*\n\nلطفاً پیام خود را بنویسید. پیام شما به صورت ناشناس برای مدیریت ارسال می‌شود.", chat_id=call.message.chat.id, message_id=call.message.message_id, parse_mode="Markdown", reply_markup=sub_panel())
+        
+    elif call.data == "back_to_main":
+        # پاک کردن وضعیت‌های چت
+        if call.from_user.id in user_states: del user_states[call.from_user.id]
+        bot.edit_message_text("📋 منوی اصلی:", chat_id=call.message.chat.id, message_id=call.message.message_id, reply_markup=main_panel())
         
     bot.answer_callback_query(call.id)
 
 @bot.message_handler(func=lambda m: True)
 def fallback(message):
-    if not is_user_member(message.from_user.id):
+    user_id = message.from_user.id
+
+    # 1. اگر ادمین در حال پاسخ دادن بود
+    if user_id in admin_reply_state:
+        target_user = admin_reply_state[user_id]
+        try:
+            bot.send_message(target_user, f"📩 *پاسخ پشتیبانی:*\n\n{message.text}", parse_mode="Markdown")
+            bot.reply_to(message, "✅ پاسخ شما با موفقیت برای کاربر ارسال شد.")
+        except Exception:
+            bot.reply_to(message, "❌ خطا در ارسال پیام به کاربر.")
+        del admin_reply_state[user_id]
+        return
+
+    # 2. اگر کاربر عادی در حال ارسال پیام پشتیبانی بود
+    if user_id in user_states and user_states[user_id] == 'waiting_for_support':
+        try:
+            # ارسال پیام به ادمین با دکمه پاسخ
+            markup = types.InlineKeyboardMarkup()
+            markup.add(types.InlineKeyboardButton("پاسخ", callback_data=f"reply_{user_id}"))
+            
+            admin_msg = (
+                f"📩 *پیام جدید از پشتیبانی*\n\n"
+                f"👤 نام: {message.from_user.first_name}\n"
+                f"🆔 آیدی: `{user_id}`\n"
+                f"🔗 یوزرنیم: @{message.from_user.username if message.from_user.username else 'ندارد'}\n\n"
+                f"💬 متن پیام:\n{message.text}"
+            )
+            bot.send_message(f"@{ADMIN_USERNAME}", admin_msg, parse_mode="Markdown", reply_markup=markup)
+            
+            bot.reply_to(message, "✅ پیام شما ارسال شد. به زودی پاسخ داده می‌شود.", reply_markup=main_panel())
+        except Exception as e:
+            bot.reply_to(message, "❌ متأسفانه در ارسال پیام خطایی رخ داد. لطفاً بعدا تلاش کنید.")
+            print(f"Support Error: {e}")
+            
+        del user_states[user_id]
+        return
+
+    # 3. اگر هیچکدام نبود، چک کردن جوین و پیام پیش‌فرض
+    if not is_user_member(user_id):
         send_join_warning(message.chat.id)
     else:
-        bot.reply_to(message, "برای استفاده از ربات، دستور /start را بزنید 😊")
+        bot.reply_to(message, "برای استفاده از ربات، از دکمه‌های ربات استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel())
 
 keep_alive()
-print("✅ ربات با سیستم جوین اجباری روشن شد...")
+print("✅ ربات با قابلیت‌های جدید روشن شد...")
 bot.infinity_polling()
