@@ -26,13 +26,18 @@ WELCOME_IMAGE_URL = "https://i.ibb.co/your-image-link.jpg"
 
 BOT_USERNAME = "" 
 
+# 👇 لیست دقیقاً ۱۰ ارز (مرتب شده بر اساس اهمیت + ترون و تون کوین)
 COINS = {
-    "90": {"sym": "BTC", "fa": "بیت کوین"}, "80": {"sym": "ETH", "fa": "اتریوم"},
-    "2710": {"sym": "BNB", "fa": "بایننس"}, "48543": {"sym": "SOL", "fa": "سولانا"},
-    "58": {"sym": "XRP", "fa": "ریپل"}, "257": {"sym": "ADA", "fa": "کاردانو"},
-    "2": {"sym": "DOGE", "fa": "دوج کوین"}, "2713": {"sym": "TRX", "fa": "ترون"},
-    "41553": {"sym": "DOT", "fa": "پولکادات"}, "1": {"sym": "LTC", "fa": "لایت کوین"},
-    "44097": {"sym": "LINK", "fa": "چین لینک"}, "43770": {"sym": "TON", "fa": "تون کوین"}
+    "90": {"sym": "BTC", "fa": "بیت کوین"},
+    "80": {"sym": "ETH", "fa": "اتریوم"},
+    "2710": {"sym": "BNB", "fa": "بایننس"},
+    "48543": {"sym": "SOL", "fa": "سولانا"},
+    "58": {"sym": "XRP", "fa": "ریپل"},
+    "2": {"sym": "DOGE", "fa": "دوج کوین"},
+    "257": {"sym": "ADA", "fa": "کاردانو"},
+    "44097": {"sym": "LINK", "fa": "چین لینک"},
+    "2713": {"sym": "TRX", "fa": "ترون"},
+    "43770": {"sym": "TON", "fa": "تون کوین"}
 }
 
 # اتصال به دیتابیس
@@ -89,7 +94,9 @@ def build_price_message():
     global last_fetch_time, BOT_USERNAME
     data = get_crypto_prices()
     if not data: return "⚠️ متأسفانه در حال حاضر امکان دریافت قیمت‌ها وجود ندارد."
-    message = "📊 <b>قیمت لحظه‌ای ۱۲ ارز دیجیتال برتر (دلار)</b>\n\n"
+    
+    # متن به 10 ارز تغییر کرد
+    message = "📊 <b>قیمت لحظه‌ای ۱۰ ارز دیجیتال برتر (دلار)</b>\n\n"
     for coin_id, info in COINS.items():
         if coin_id in data:
             item = data[coin_id]
@@ -163,7 +170,6 @@ def main_panel(user_id):
         types.InlineKeyboardButton("📞 پشتیبانی", callback_data="support"),
         types.InlineKeyboardButton("📢 تبلیغات", callback_data="advertise")
     )
-    # 👇 اصلاح شرط ادمین با تبدیل به رشته (String)
     if str(user_id) == str(ADMIN_USER_ID):
         markup.add(types.InlineKeyboardButton("📣 ارسال پیام همگانی", callback_data="admin_broadcast"))
         markup.add(types.InlineKeyboardButton("📊 آمار کاربران", callback_data="admin_stats"))
@@ -174,6 +180,7 @@ def back_menu(callback_data="back_to_main"):
     markup.add(types.InlineKeyboardButton("🔙 برگشت", callback_data=callback_data))
     return markup
 
+# 👇 دکمه‌های تبدیل (دقیقاً بر اساس ترتیب دیکشنری بالا، ۲ تا در هر ردیف)
 def convert_coin_panel():
     markup = types.InlineKeyboardMarkup(row_width=2)
     for coin_id, info in COINS.items():
@@ -337,7 +344,6 @@ def callback(call):
                     f"➖➖➖➖➖➖➖➖\n"
                 )
                 
-                # فقط اگه کاربر صاحب آگهی بود یا ادمین بود، دکمه برداشتن آگهی رو نشون بده
                 if ad['user_id'] == user_id_str or str(user_id) == str(ADMIN_USER_ID):
                     markup.add(types.InlineKeyboardButton(f"🗑 برداشتن آگهی {ad['coin']}", callback_data=f"del_ad_{ad['_id']}"))
             
@@ -394,7 +400,6 @@ def callback(call):
                 if "message is not modified" not in str(e): pass
             
         elif call.data == "rules":
-            # 👇 متن قوانین جدید با اضافه شدن ۳ بند
             rules = (
                 "📜 <b>قوانین ربات تستون</b>\n\n"
                 "1- ربات هر 1 دقیقه آپدیت می‌شود 🔁\n\n"
@@ -451,13 +456,11 @@ def fallback(message):
     user_id = message.from_user.id
     user_id_str = str(user_id)
 
-    # لغو عملیات برای ادمین
     if message.text == "/cancel" and str(user_id) == str(ADMIN_USER_ID):
         if user_id in user_states: del user_states[user_id]
         bot.reply_to(message, "❌ عملیات لغو شد.", reply_markup=main_panel(user_id))
         return
 
-    # ارسال همگانی
     if user_id in user_states and user_states[user_id] == 'waiting_for_broadcast':
         if str(user_id) == str(ADMIN_USER_ID):
             bot.reply_to(message, "⏳ در حال ارسال پیام به تمامی کاربران... لطفاً صبر کنید.")
@@ -534,7 +537,6 @@ def fallback(message):
             del user_states[user_id]
         return
 
-    # پیام‌های عادی
     if not is_user_member(user_id): send_join_warning(message.chat.id)
     else: bot.reply_to(message, "برای استفاده از ربات، از دکمه‌ها استفاده کنید یا /start را بزنید 😊", reply_markup=main_panel(user_id))
 
