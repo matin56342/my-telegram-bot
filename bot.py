@@ -37,7 +37,7 @@ COINS = {
     "2": {"sym": "DOGE", "fa": "دوج کوین"},
     "518": {"sym": "USDT", "fa": "تتر"},
     "2713": {"sym": "TRX", "fa": "ترون"},
-    "54683": {"sym": "TON", "fa": "تون کوین"},
+    "43770": {"sym": "TON", "fa": "تون کوین"},
     "48543": {"sym": "SOL", "fa": "سولانا"},
     "58": {"sym": "XRP", "fa": "ریپل"},
     "27500": {"sym": "SHIB", "fa": "شیبا اینو"},
@@ -690,7 +690,7 @@ def callback(call):
                 int(seller_id),
                 "📩 <b>یک خریدار به آگهی NFT شما علاقه‌مند شده است.</b>\n"
                 f"نام کاربری خریدار: @{safe_text(buyer_username or 'ندارد')}\n"
-                f"آگهی: <b>{safe_text(ad.get('name', 'NFT'))}</b>\n"
+                f"آگهی: <b>{safe_text(ad.get('link', 'NFT'))}</b>\n"
                 "برای ادامه، از طریق تلگرام با خریدار ارتباط بگیرید.",
                 parse_mode="HTML"
             )
@@ -710,31 +710,6 @@ def callback(call):
             bot.answer_callback_query(call.id, "خطایی رخ داد. دوباره تلاش کنید.")
         except Exception:
             pass
-
-
-# =====================================================
-# دریافت عکس NFT
-# =====================================================
-
-@bot.message_handler(content_types=['photo'])
-def handle_nft_photo(message):
-    user_id = message.from_user.id
-    state_data = user_states.get(user_id)
-
-    if not isinstance(state_data, dict) or state_data.get("state") != "nft_photo":
-        return
-
-    if not is_user_member(user_id):
-        send_join_warning(message.chat.id)
-        return
-
-    state_data["photo_file_id"] = message.photo[-1].file_id
-    state_data["state"] = "nft_name"
-    bot.reply_to(
-        message,
-        "🖼 عکس دریافت شد.\n\nنام یا عنوان NFT را وارد کنید:",
-        reply_markup=reply_cancel_panel()
-    )
 
 
 # =====================================================
@@ -822,20 +797,18 @@ def fallback(message):
             user_states.pop(user_id, None)
             return
 
-        elif state == "nft_name":
-            state_data["name"] = text
+        # 👇 تغییرات NFT از اینجا شروع میشه
+        elif state == "nft_link":
+            if not text.startswith("https://t.me/nft/"):
+                bot.reply_to(message, "❌ لطفاً یک لینک معتبر NFT تلگرام ارسال کنید (مثلاً: https://t.me/nft/...)", reply_markup=reply_cancel_panel())
+                return
+            state_data["link"] = text
             state_data["state"] = "nft_price"
             bot.reply_to(message, "💰 قیمت NFT را وارد کنید (مثلاً 2 TON یا 50 USDT):", reply_markup=reply_cancel_panel())
             return
 
         elif state == "nft_price":
             state_data["price"] = text
-            state_data["state"] = "nft_link"
-            bot.reply_to(message, "🔗 لینک NFT یا لینک مجموعه را وارد کنید (در صورت نداشتن، بنویسید: ندارد):", reply_markup=reply_cancel_panel())
-            return
-
-        elif state == "nft_link":
-            state_data["link"] = text
             state_data["state"] = "nft_desc"
             bot.reply_to(message, "📝 توضیحات کوتاه NFT را وارد کنید:", reply_markup=reply_cancel_panel())
             return
@@ -857,9 +830,8 @@ def fallback(message):
 
             admin_msg = (
                 "🖼 <b>آگهی NFT جدید (در انتظار تأیید)</b>\n\n"
-                f"نام: <b>{safe_text(ad_data.get('name'))}</b>\n"
-                f"قیمت: {safe_text(ad_data.get('price'))}\n"
                 f"لینک: {safe_text(ad_data.get('link'))}\n"
+                f"قیمت: {safe_text(ad_data.get('price'))}\n"
                 f"توضیحات: {safe_text(ad_data.get('desc'))}\n"
                 f"فروشنده: @{safe_text(ad_data.get('username'))}\n"
                 f"📌 وضعیت پین: {'فعال' if ad_data['is_pinned'] else 'عادی'}"
@@ -869,16 +841,8 @@ def fallback(message):
                 types.InlineKeyboardButton("✅ تأیید NFT", callback_data=f"approve_nft_{ad_id}"),
                 types.InlineKeyboardButton("❌ رد NFT", callback_data=f"reject_nft_{ad_id}")
             )
-            try:
-                bot.send_photo(
-                    ADMIN_USER_ID,
-                    ad_data["photo_file_id"],
-                    caption=admin_msg,
-                    parse_mode="HTML",
-                    reply_markup=markup
-                )
-            except Exception:
-                bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup)
+            # ارسال لینک به ادمین تا تلگرام خودش پیش‌نمایش بسازه
+            bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup, disable_web_page_preview=False)
 
             bot.reply_to(
                 message,
@@ -887,6 +851,7 @@ def fallback(message):
             )
             user_states.pop(user_id, None)
             return
+        # 👆 تغییرات NFT تا اینجا
 
         elif state == "convert":
             coin_id = state_data["coin_id"]
@@ -1044,13 +1009,13 @@ def fallback(message):
             reply_markup=reply_cancel_panel()
         )
 
-    # ----------------- ثبت آگهی NFT -----------------
+    # ----------------- ثبت آگهی NFT (تغییر یافته) -----------------
 
     elif text == "➕ فروش NFT":
-        user_states[user_id] = {"state": "nft_photo"}
+        user_states[user_id] = {"state": "nft_link"}
         bot.reply_to(
             message,
-            "🖼 ابتدا عکس NFT مورد نظر را به صورت تصویر ارسال کنید:",
+            "🔗 لطفاً لینک NFT تلگرام خود را ارسال کنید (مثلاً: https://t.me/nft/ChillFlame-...):",
             reply_markup=reply_cancel_panel()
         )
 
@@ -1101,7 +1066,7 @@ def fallback(message):
                     ))
                 bot.send_message(message.chat.id, ad_text, parse_mode="HTML", reply_markup=markup)
 
-    # ----------------- فهرست آگهی‌های NFT -----------------
+    # ----------------- فهرست آگهی‌های NFT (تغییر یافته) -----------------
 
     elif text in ("🖼 لیست آگهی‌های NFT", "📂 آگهی‌های NFT من"):
         query = {"category": "nft"}
@@ -1121,11 +1086,11 @@ def fallback(message):
             for ad in ads:
                 pin_tag = "📌 <b>[پین شده]</b>\n" if ad.get("is_pinned") else ""
                 nft_text = (
-                    f"{pin_tag}🖼 <b>{safe_text(ad.get('name', 'NFT'))}</b>\n"
+                    f"{pin_tag}🖼 <b>آگهی NFT</b>\n"
                     f"💰 قیمت: {safe_text(ad.get('price'))}\n"
-                    f"🔗 لینک: {safe_text(ad.get('link'))}\n"
                     f"📝 توضیحات: {safe_text(ad.get('desc'))}\n"
-                    f"👤 فروشنده: @{safe_text(ad.get('username', 'ندارد'))}"
+                    f"👤 فروشنده: @{safe_text(ad.get('username', 'ندارد'))}\n\n"
+                    f"{ad.get('link')}"
                 )
                 markup = types.InlineKeyboardMarkup()
                 if ad.get("user_id") == user_id_str or str(user_id) == str(ADMIN_USER_ID):
@@ -1138,21 +1103,14 @@ def fallback(message):
                         "📩 ارتباط با فروشنده",
                         callback_data=f"contact_nft_{ad['_id']}"
                     ))
-                try:
-                    bot.send_photo(
-                        message.chat.id,
-                        ad["photo_file_id"],
-                        caption=nft_text,
-                        parse_mode="HTML",
-                        reply_markup=markup
-                    )
-                except Exception:
-                    bot.send_message(
-                        message.chat.id,
-                        nft_text,
-                        parse_mode="HTML",
-                        reply_markup=markup
-                    )
+                # ارسال پیام با لینک تا تلگرام خودش پیش‌نمایش زیبا رو بسازه
+                bot.send_message(
+                    message.chat.id,
+                    nft_text,
+                    parse_mode="HTML",
+                    reply_markup=markup,
+                    disable_web_page_preview=False # 👈 این خط باعث میشه تلگرام عکس رو خودش نشون بده
+                )
 
     # ----------------- جایزه و دعوت دوستان -----------------
 
@@ -1220,8 +1178,8 @@ def fallback(message):
             "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۱ ارز دیجیتال و نرخ دلار.\n\n"
             "🔹 <b>تبدیل:</b> محاسبه ارزش تقریبی ارز دیجیتال یا دلار به تومان.\n\n"
             "🔹 <b>فروشگاه ارز:</b> برای ثبت آگهی خرید یا فروش، گزینه مربوط را انتخاب کنید، دارایی، مقدار، قیمت و توضیحات را وارد کنید. آگهی پس از تأیید مدیریت نمایش داده می‌شود.\n\n"
-            "🔹 <b>فروشگاه NFT:</b> برای فروش NFT، عکس، نام، قیمت، لینک و توضیحات را ارسال کنید. پس از تأیید، آگهی در فهرست NFT قرار می‌گیرد و خریداران می‌توانند از طریق دکمه ارتباط با فروشنده با شما تماس بگیرند.\n\n"
-            "🔹 <b>خرید NFT با ارز دیجیتال:</b> آگهی را بررسی کنید و از طریق دکمه ارتباط با فروشنده، درباره شبکه، قیمت، اصالت و روش انتقال توافق کنید. پرداخت و انتقال NFT مستقیماً بین خریدار و فروشنده و خارج از ربات انجام می‌شود. پیش از پرداخت، مالکیت و جزئیات انتقال را بررسی کنید.\n\n"
+            "🔹 <b>فروشگاه NFT:</b> برای فروش NFT، لینک NFT تلگرام خود را (که با https://t.me/nft/ شروع می‌شود)، قیمت و توضیحات را ارسال کنید. پس از تأیید، تلگرام به صورت خودکار پیش‌نمایش زیبای NFT را نمایش می‌دهد.\n\n"
+            "🔹 <b>خرید NFT با ارز دیجیتال:</b> آگهی را بررسی کنید و از طریق دکمه ارتباط با فروشنده، درباره شبکه، قیمت، اصالت و روش انتقال توافق کنید. پرداخت و انتقال NFT مستقیماً بین خریدار و فروشنده و خارج از ربات انجام می‌شود.\n\n"
             "🔹 <b>اشتراک پین:</b> با پرداخت ۲۰ استارز تلگرام، اشتراک ۳۰ روزه فعال می‌شود و آگهی‌های ارز و NFT شما در ابتدای فهرست مربوطه قرار می‌گیرند.\n\n"
             "🔹 <b>جایزه:</b> با دعوت از دوستان، پس از هر ۵ دعوت موفق، توکن تبلیغات رایگان دریافت کنید."
         )
