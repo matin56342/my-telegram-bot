@@ -148,79 +148,90 @@ def get_crypto_prices():
 # =====================================================
 
 def get_toman_price(force_refresh=False):
-    global cached_toman_rate, last_toman_time, last_toman_source
-    current_time = time.time()
+    """دریافت نرخ USDT/IRT و تبدیل ریال به تومان در صورت نیاز.
 
-    if (
-        not force_refresh
-        and cached_toman_rate > 0
-        and current_time - last_toman_time < CACHE_DURATION
-    ):
+    ترتیب منابع: والکس، سپس نوبیتکس. در صورت شکست هر دو منبع، آخرین
+    نرخ موفق فقط به‌عنوان نرخ قدیمی برگردانده می‌شود و زمان آن تغییر نمی‌کند.
+    """
+    global cached_toman_rate, last_toman_time, last_toman_source
+
+    now = time.time()
+    if (not force_refresh and cached_toman_rate > 0
+            and now - last_toman_time < CACHE_DURATION):
         return cached_toman_rate
 
     headers = {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/json"
+        "User-Agent": "Mozilla/5.0 (compatible; TesthonBot/1.0)",
+        "Accept": "application/json",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache"
     }
 
+    # منبع اول: والکس؛ مقدار بازار USDTTMN بر حسب تومان است.
     try:
         url = "https://api.wallex.ir/v1/otc/markets"
-        response = requests.get(url, headers=headers, timeout=10)
+        response = requests.get(url, headers=headers, timeout=15)
         response.raise_for_status()
-        res = response.json()
-        result = res.get("result", {})
-        symbols = result.get("symbols", {})
-        market = symbols.get("USDTTMN")
+        payload = response.json()
+        result = payload.get("result") or {}
+        symbols = result.get("symbols") or {}
+        market = symbols.get("USDTTMN") or result.get("USDTTMN")
 
-        if not market:
-            market = result.get("USDTTMN", {})
+        # سازگاری با شکل‌های احتمالی دیگر پاسخ API
+        if market is None and isinstance(symbols, list):
+            market = next((x for x in symbols if x.get("symbol") == "USDTTMN"), None)
+        if market is None and isinstance(result, list):
+            market = next((x for x in result if x.get("symbol") == "USDTTMN"), None)
 
-        if not market and isinstance(result, list):
-            for item in result:
-                if item.get("symbol") == "USDTTMN":
-                    market = item
-                    break
-
-        if market:
-            rate_value = market.get("stats", {}).get("lastPrice")
-            if rate_value is not None:
-                rate = float(rate_value)
-                if 1000 < rate < 10000000:
-                    cached_toman_rate = rate
-                    last_toman_time = time.time()
-                    last_toman_source = "Wallex"
-                    print(f"✅ نرخ دلار از والکس دریافت شد: {rate:,.0f} تومان")
-                    return rate
-
-        print("⚠️ نرخ دلار در پاسخ والکس پیدا نشد.")
+        stats = (market or {}).get("stats") or {}
+        rate_value = stats.get("lastPrice") or (market or {}).get("lastPrice")
+        if rate_value is not None:
+            rate = float(rate_value)
+            if 1000 < rate < 10000000:
+                cached_toman_rate = rate
+                last_toman_time = time.time()
+                last_toman_source = "Wallex"
+                print(f"✅ نرخ تازه دلار/تتر از والکس: {rate:,.0f} تومان")
+                return rate
+        print(f"⚠️ نماد USDTTMN یا lastPrice معتبر در پاسخ والکس پیدا نشد. کلیدهای result: {list(result.keys()) if isinstance(result, dict) else type(result).__name__}")
     except Exception as e:
-        print(f"❌ خطای دریافت نرخ از والکس: {e}")
+        print(f"❌ خطای والکس در دریافت نرخ دلار: {type(e).__name__}: {e}")
 
+    # منبع دوم: نوبیتکس؛ قیمت USDTIRT در این API ریالی است.
     try:
         url = "https://apiv2.nobitex.ir/v3/orderbook/USDTIRT"
-        response = requests.get(url, headers=headers, timeout=10)
+        response = requests.get(url, headers=headers, timeout=15)
         response.raise_for_status()
-        res = response.json()
-        rate_value = res.get("lastTradePrice")
+        payload = response.json()
+        if payload.get("status") not in (None, "ok"):
+            raise ValueError(f"وضعیت پاسخ نوبیتکس: {payload.get('status')}")
+
+        rate_value = payload.get("lastTradePrice")
+        if rate_value is None:
+            # اگر آخرین معامله در پاسخ نبود، از میانگین بهترین سفارش خرید و فروش استفاده کن.
+            bids = payload.get("bids") or []
+            asks = payload.get("asks") or []
+            if bids and asks:
+                rate_value = (float(bids[0][0]) + float(asks[0][0])) / 2
 
         if rate_value is not None:
-            rate = float(rate_value) / 10
+            rate = float(rate_value) / 10.0  # ریال به تومان
             if 1000 < rate < 10000000:
                 cached_toman_rate = rate
                 last_toman_time = time.time()
                 last_toman_source = "Nobitex"
-                print(f"✅ نرخ دلار از نوبیتکس دریافت شد: {rate:,.0f} تومان")
+                print(f"✅ نرخ تازه تتر از نوبیتکس: {rate:,.0f} تومان")
                 return rate
-
-        print("⚠️ نرخ دلار در پاسخ نوبیتکس معتبر نیست.")
+        print("⚠️ قیمت USDTIRT در پاسخ نوبیتکس معتبر نبود.")
     except Exception as e:
-        print(f"❌ خطای دریافت نرخ از نوبیتکس: {e}")
+        print(f"❌ خطای نوبیتکس در دریافت نرخ دلار: {type(e).__name__}: {e}")
 
     if cached_toman_rate > 0:
-        print("⚠️ دریافت نرخ جدید ناموفق بود؛ از آخرین نرخ ذخیره‌شده استفاده می‌شود.")
+        age = int(time.time() - last_toman_time) if last_toman_time else -1
+        print(f"⚠️ هر دو منبع ناموفق بودند؛ نرخ ذخیره‌شده نمایش داده می‌شود. سن نرخ: {age} ثانیه")
         return cached_toman_rate
 
-    print("❌ دریافت نرخ دلار از هیچ منبعی موفق نبود.")
+    print("❌ دریافت نرخ از والکس و نوبیتکس ناموفق بود و نرخ ذخیره‌شده‌ای وجود ندارد.")
     return 0
 
 
@@ -276,9 +287,12 @@ def build_price_message():
 
     message += "➖➖➖➖➖➖➖➖\n"
     if usd_rate > 0:
-        message += f"💵 <b>دلار آمریکا</b> | {usd_rate:,.0f} تومان\n"
-        if time.time() - last_toman_time > CACHE_DURATION:
-            message += "⚠️ <i>نرخ جدید دریافت نشد؛ آخرین نرخ ذخیره‌شده نمایش داده شده است.</i>\n"
+        message += f"💵 <b>دلار/تتر</b> | {usd_rate:,.0f} تومان\n"
+        if last_toman_time:
+            rate_age = int(time.time() - last_toman_time)
+            message += f"🔎 <i>منبع: {safe_text(last_toman_source or 'نامشخص')} | سن نرخ: {rate_age} ثانیه</i>\n"
+        if not last_toman_time or time.time() - last_toman_time > CACHE_DURATION:
+            message += "⚠️ <i>دریافت نرخ تازه ناموفق بود؛ نرخ قبلی نمایش داده شده است.</i>\n"
     else:
         message += "💵 <b>دلار آمریکا</b> | ❌ دریافت ناموفق\n"
 
@@ -575,7 +589,27 @@ def callback(call):
                 bot.delete_message(call.message.chat.id, call.message.message_id)
             except Exception:
                 pass
-            start(call.message)
+            # call.message.from_user شناسه ربات است؛ کاربر واقعی call.from_user است.
+            welcome_caption = (
+                f"سلام {safe_text(call.from_user.first_name)} عزیز! 👋\n\n"
+                "به دنیای <b>تستون</b> خوش آمدی! 🚀\n"
+                "از منوی پایین صفحه استفاده کن:"
+            )
+            try:
+                bot.send_photo(
+                    chat_id=call.message.chat.id,
+                    photo=WELCOME_IMAGE_URL,
+                    caption=welcome_caption,
+                    parse_mode="HTML",
+                    reply_markup=reply_main_panel(user_id)
+                )
+            except Exception:
+                bot.send_message(
+                    call.message.chat.id,
+                    welcome_caption,
+                    parse_mode="HTML",
+                    reply_markup=reply_main_panel(user_id)
+                )
         else:
             bot.answer_callback_query(
                 call.id, "❌ شما هنوز عضو نشده‌اید!", show_alert=True
@@ -690,7 +724,7 @@ def callback(call):
                 int(seller_id),
                 "📩 <b>یک خریدار به آگهی NFT شما علاقه‌مند شده است.</b>\n"
                 f"نام کاربری خریدار: @{safe_text(buyer_username or 'ندارد')}\n"
-                f"آگهی: <b>{safe_text(ad.get('link', 'NFT'))}</b>\n"
+                f"آگهی: <b>{safe_text(ad.get('name', 'NFT'))}</b>\n"
                 "برای ادامه، از طریق تلگرام با خریدار ارتباط بگیرید.",
                 parse_mode="HTML"
             )
@@ -797,10 +831,9 @@ def fallback(message):
             user_states.pop(user_id, None)
             return
 
-        # 👇 تغییرات NFT از اینجا شروع میشه
         elif state == "nft_link":
             if not text.startswith("https://t.me/nft/"):
-                bot.reply_to(message, "❌ لطفاً یک لینک معتبر NFT تلگرام ارسال کنید (مثلاً: https://t.me/nft/...)", reply_markup=reply_cancel_panel())
+                bot.reply_to(message, "❌ لطفاً لینک معتبر NFT تلگرام را ارسال کنید که با https://t.me/nft/ شروع شود.", reply_markup=reply_cancel_panel())
                 return
             state_data["link"] = text
             state_data["state"] = "nft_price"
@@ -827,7 +860,6 @@ def fallback(message):
             ad_data.pop("state", None)
             result = shop_col.insert_one(ad_data)
             ad_id = str(result.inserted_id)
-
             admin_msg = (
                 "🖼 <b>آگهی NFT جدید (در انتظار تأیید)</b>\n\n"
                 f"لینک: {safe_text(ad_data.get('link'))}\n"
@@ -841,17 +873,10 @@ def fallback(message):
                 types.InlineKeyboardButton("✅ تأیید NFT", callback_data=f"approve_nft_{ad_id}"),
                 types.InlineKeyboardButton("❌ رد NFT", callback_data=f"reject_nft_{ad_id}")
             )
-            # ارسال لینک به ادمین تا تلگرام خودش پیش‌نمایش بسازه
             bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup, disable_web_page_preview=False)
-
-            bot.reply_to(
-                message,
-                "✅ آگهی NFT شما ثبت شد و پس از بررسی مدیریت منتشر می‌شود.",
-                reply_markup=reply_nft_shop_panel()
-            )
+            bot.reply_to(message, "✅ آگهی NFT شما ثبت شد و پس از بررسی مدیریت منتشر می‌شود.", reply_markup=reply_nft_shop_panel())
             user_states.pop(user_id, None)
             return
-        # 👆 تغییرات NFT تا اینجا
 
         elif state == "convert":
             coin_id = state_data["coin_id"]
@@ -1009,13 +1034,13 @@ def fallback(message):
             reply_markup=reply_cancel_panel()
         )
 
-    # ----------------- ثبت آگهی NFT (تغییر یافته) -----------------
+    # ----------------- ثبت آگهی NFT -----------------
 
     elif text == "➕ فروش NFT":
         user_states[user_id] = {"state": "nft_link"}
         bot.reply_to(
             message,
-            "🔗 لطفاً لینک NFT تلگرام خود را ارسال کنید (مثلاً: https://t.me/nft/ChillFlame-...):",
+            "🔗 لطفاً لینک NFT تلگرام خود را ارسال کنید (لینک باید با https://t.me/nft/ شروع شود):",
             reply_markup=reply_cancel_panel()
         )
 
@@ -1066,7 +1091,7 @@ def fallback(message):
                     ))
                 bot.send_message(message.chat.id, ad_text, parse_mode="HTML", reply_markup=markup)
 
-    # ----------------- فهرست آگهی‌های NFT (تغییر یافته) -----------------
+    # ----------------- فهرست آگهی‌های NFT -----------------
 
     elif text in ("🖼 لیست آگهی‌های NFT", "📂 آگهی‌های NFT من"):
         query = {"category": "nft"}
@@ -1090,26 +1115,16 @@ def fallback(message):
                     f"💰 قیمت: {safe_text(ad.get('price'))}\n"
                     f"📝 توضیحات: {safe_text(ad.get('desc'))}\n"
                     f"👤 فروشنده: @{safe_text(ad.get('username', 'ندارد'))}\n\n"
-                    f"{ad.get('link')}"
+                    f"{safe_text(ad.get('link'))}"
                 )
                 markup = types.InlineKeyboardMarkup()
                 if ad.get("user_id") == user_id_str or str(user_id) == str(ADMIN_USER_ID):
-                    markup.add(types.InlineKeyboardButton(
-                        "🗑 حذف آگهی",
-                        callback_data=f"del_nft_{ad['_id']}"
-                    ))
+                    markup.add(types.InlineKeyboardButton("🗑 حذف آگهی", callback_data=f"del_nft_{ad['_id']}"))
                 elif ad.get("status") == "approved":
-                    markup.add(types.InlineKeyboardButton(
-                        "📩 ارتباط با فروشنده",
-                        callback_data=f"contact_nft_{ad['_id']}"
-                    ))
-                # ارسال پیام با لینک تا تلگرام خودش پیش‌نمایش زیبا رو بسازه
+                    markup.add(types.InlineKeyboardButton("📩 ارتباط با فروشنده", callback_data=f"contact_nft_{ad['_id']}"))
                 bot.send_message(
-                    message.chat.id,
-                    nft_text,
-                    parse_mode="HTML",
-                    reply_markup=markup,
-                    disable_web_page_preview=False # 👈 این خط باعث میشه تلگرام عکس رو خودش نشون بده
+                    message.chat.id, nft_text, parse_mode="HTML",
+                    reply_markup=markup, disable_web_page_preview=False
                 )
 
     # ----------------- جایزه و دعوت دوستان -----------------
@@ -1178,8 +1193,8 @@ def fallback(message):
             "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۱ ارز دیجیتال و نرخ دلار.\n\n"
             "🔹 <b>تبدیل:</b> محاسبه ارزش تقریبی ارز دیجیتال یا دلار به تومان.\n\n"
             "🔹 <b>فروشگاه ارز:</b> برای ثبت آگهی خرید یا فروش، گزینه مربوط را انتخاب کنید، دارایی، مقدار، قیمت و توضیحات را وارد کنید. آگهی پس از تأیید مدیریت نمایش داده می‌شود.\n\n"
-            "🔹 <b>فروشگاه NFT:</b> برای فروش NFT، لینک NFT تلگرام خود را (که با https://t.me/nft/ شروع می‌شود)، قیمت و توضیحات را ارسال کنید. پس از تأیید، تلگرام به صورت خودکار پیش‌نمایش زیبای NFT را نمایش می‌دهد.\n\n"
-            "🔹 <b>خرید NFT با ارز دیجیتال:</b> آگهی را بررسی کنید و از طریق دکمه ارتباط با فروشنده، درباره شبکه، قیمت، اصالت و روش انتقال توافق کنید. پرداخت و انتقال NFT مستقیماً بین خریدار و فروشنده و خارج از ربات انجام می‌شود.\n\n"
+            "🔹 <b>فروشگاه NFT:</b> برای فروش NFT، لینک معتبر تلگرام که با https://t.me/nft/ شروع می‌شود، قیمت و توضیحات را ارسال کنید. پس از تأیید، آگهی در فهرست NFT قرار می‌گیرد و خریداران می‌توانند از طریق دکمه ارتباط با فروشنده با شما تماس بگیرند.\n\n"
+            "🔹 <b>خرید NFT با ارز دیجیتال:</b> آگهی را بررسی کنید و از طریق دکمه ارتباط با فروشنده، درباره شبکه، قیمت، اصالت و روش انتقال توافق کنید. پرداخت و انتقال NFT مستقیماً بین خریدار و فروشنده و خارج از ربات انجام می‌شود. پیش از پرداخت، مالکیت و جزئیات انتقال را بررسی کنید.\n\n"
             "🔹 <b>اشتراک پین:</b> با پرداخت ۲۰ استارز تلگرام، اشتراک ۳۰ روزه فعال می‌شود و آگهی‌های ارز و NFT شما در ابتدای فهرست مربوطه قرار می‌گیرند.\n\n"
             "🔹 <b>جایزه:</b> با دعوت از دوستان، پس از هر ۵ دعوت موفق، توکن تبلیغات رایگان دریافت کنید."
         )
