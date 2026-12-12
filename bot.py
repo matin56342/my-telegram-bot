@@ -231,7 +231,7 @@ def get_toman_price(force_refresh=False):
 def build_price_message():
     global last_fetch_time, BOT_USERNAME
     data = get_crypto_prices()
-    usd_rate = get_toman_price()
+    usd_rate = get_toman_price(force_refresh=True)
 
     message = f"📊 <b>قیمت لحظه‌ای {len(COINS)} ارز دیجیتال برتر (دلار)</b>\n\n"
 
