@@ -40,7 +40,7 @@ COINS = {
     "43770": {"sym": "TON", "fa": "تون کوین"},
     "48543": {"sym": "SOL", "fa": "سولانا"},
     "58": {"sym": "XRP", "fa": "ریپل"},
-    "45088": {"sym": "SHIB", "fa": "شیبا اینو"},
+    "27500": {"sym": "SHIB", "fa": "شیبا اینو"},
     "47449": {"sym": "SUI", "fa": "سویی"}
 }
 
@@ -64,7 +64,9 @@ cached_data = None
 last_fetch_time = 0
 cached_toman_rate = 0
 last_toman_time = 0
+last_toman_source = ""
 user_states = {}
+
 
 # =====================================================
 # ابزارهای عمومی
@@ -73,9 +75,11 @@ user_states = {}
 def safe_text(value):
     return escape(str(value if value is not None else ""))
 
+
 def user_has_pin(user_id_str):
     user = users_col.find_one({"user_id": str(user_id_str)})
     return bool(user and user.get("sub_expiry", 0) > time.time())
+
 
 def is_crypto_ad_query(base=None):
     query = dict(base or {})
@@ -86,12 +90,14 @@ def is_crypto_ad_query(base=None):
     ]
     return query
 
+
 def is_user_member(user_id):
     try:
         member = bot.get_chat_member(CHANNEL_USERNAME, user_id)
         return member.status in ['member', 'administrator', 'creator']
     except Exception:
         return False
+
 
 def send_join_warning(chat_id):
     markup = types.InlineKeyboardMarkup()
@@ -108,6 +114,7 @@ def send_join_warning(chat_id):
         "⚠️ برای استفاده از ربات، ابتدا در کانال زیر عضو شوید.",
         reply_markup=markup
     )
+
 
 # =====================================================
 # دریافت قیمت ارزهای دیجیتال
@@ -135,12 +142,13 @@ def get_crypto_prices():
         print(f"❌ خطا در دریافت قیمت ارزها: {e}")
         return cached_data if cached_data else {}
 
+
 # =====================================================
 # دریافت نرخ دلار به تومان
 # =====================================================
 
 def get_toman_price(force_refresh=False):
-    global cached_toman_rate, last_toman_time
+    global cached_toman_rate, last_toman_time, last_toman_source
     current_time = time.time()
 
     if (
@@ -155,53 +163,66 @@ def get_toman_price(force_refresh=False):
         "Accept": "application/json"
     }
 
-    # تلاش اول: والکس
     try:
         url = "https://api.wallex.ir/v1/otc/markets"
         response = requests.get(url, headers=headers, timeout=10)
         response.raise_for_status()
         res = response.json()
-        
-        rate = 0
-        if "result" in res and isinstance(res["result"], dict):
-            if "USDTTMN" in res["result"] and "stats" in res["result"]["USDTTMN"]:
-                rate = float(res["result"]["USDTTMN"]["stats"].get("lastPrice", 0))
-            elif "symbols" in res["result"] and "USDTTMN" in res["result"]["symbols"]:
-                rate = float(res["result"]["symbols"]["USDTTMN"]["stats"].get("lastPrice", 0))
-        elif "result" in res and isinstance(res["result"], list):
-            for item in res["result"]:
+        result = res.get("result", {})
+        symbols = result.get("symbols", {})
+        market = symbols.get("USDTTMN")
+
+        if not market:
+            market = result.get("USDTTMN", {})
+
+        if not market and isinstance(result, list):
+            for item in result:
                 if item.get("symbol") == "USDTTMN":
-                    rate = float(item.get("stats", {}).get("lastPrice", 0))
+                    market = item
                     break
-                    
-        if rate > 1000:
-            cached_toman_rate = rate
-            last_toman_time = time.time()
-            return rate
+
+        if market:
+            rate_value = market.get("stats", {}).get("lastPrice")
+            if rate_value is not None:
+                rate = float(rate_value)
+                if 1000 < rate < 10000000:
+                    cached_toman_rate = rate
+                    last_toman_time = time.time()
+                    last_toman_source = "Wallex"
+                    print(f"✅ نرخ دلار از والکس دریافت شد: {rate:,.0f} تومان")
+                    return rate
+
+        print("⚠️ نرخ دلار در پاسخ والکس پیدا نشد.")
     except Exception as e:
         print(f"❌ خطای دریافت نرخ از والکس: {e}")
 
-    # تلاش دوم: نوبیتکس
     try:
         url = "https://apiv2.nobitex.ir/v3/orderbook/USDTIRT"
         response = requests.get(url, headers=headers, timeout=10)
         response.raise_for_status()
         res = response.json()
         rate_value = res.get("lastTradePrice")
+
         if rate_value is not None:
             rate = float(rate_value) / 10
-            if rate > 1000:
+            if 1000 < rate < 10000000:
                 cached_toman_rate = rate
                 last_toman_time = time.time()
+                last_toman_source = "Nobitex"
+                print(f"✅ نرخ دلار از نوبیتکس دریافت شد: {rate:,.0f} تومان")
                 return rate
+
+        print("⚠️ نرخ دلار در پاسخ نوبیتکس معتبر نیست.")
     except Exception as e:
         print(f"❌ خطای دریافت نرخ از نوبیتکس: {e}")
 
-    # اگر هر دو خطا دادن، آخرین قیمت رو نشون بده
     if cached_toman_rate > 0:
+        print("⚠️ دریافت نرخ جدید ناموفق بود؛ از آخرین نرخ ذخیره‌شده استفاده می‌شود.")
         return cached_toman_rate
 
+    print("❌ دریافت نرخ دلار از هیچ منبعی موفق نبود.")
     return 0
+
 
 # =====================================================
 # ساخت پیام قیمت لحظه‌ای
@@ -215,7 +236,7 @@ def build_price_message():
     message = f"📊 <b>قیمت لحظه‌ای {len(COINS)} ارز دیجیتال برتر (دلار)</b>\n\n"
 
     for coin_id, info in COINS.items():
-        if coin_id in data and data[coin_id].get('price_usd'):
+        if coin_id in data:
             item = data[coin_id]
             try:
                 price = float(item['price_usd']) if item['price_usd'] else 0.0
@@ -251,18 +272,18 @@ def build_price_message():
                 f"   مارکت‌کپ: {mcap_str}\n\n"
             )
         else:
-            message += f"<b>{info['sym']}</b> | اطلاعات متغیر است\n\n"
+            message += f"<b>{info['sym']}</b> | دریافت ناموفق\n\n"
 
     message += "➖➖➖➖➖➖➖➖\n"
-    
     if usd_rate > 0:
         message += f"💵 <b>دلار آمریکا</b> | {usd_rate:,.0f} تومان\n"
+        if time.time() - last_toman_time > CACHE_DURATION:
+            message += "⚠️ <i>نرخ جدید دریافت نشد؛ آخرین نرخ ذخیره‌شده نمایش داده شده است.</i>\n"
     else:
-        message += "💵 <b>دلار آمریکا</b> | اطلاعات متغیر است\n"
+        message += "💵 <b>دلار آمریکا</b> | ❌ دریافت ناموفق\n"
 
     message += "🥇 <b>طلای ۱۸ عیار (گرم)</b> | \n"
     message += "➖➖➖➖➖➖➖➖\n\n"
-    
     time_str = (
         datetime.fromtimestamp(last_fetch_time).strftime('%H:%M:%S')
         if last_fetch_time > 0 else "نامشخص"
@@ -277,6 +298,7 @@ def build_price_message():
         )
     return message
 
+
 # =====================================================
 # داغ‌ترین ارز بازار
 # =====================================================
@@ -290,7 +312,7 @@ def build_hot_coin_message():
     max_change = -999
 
     for coin_id, info in COINS.items():
-        if coin_id in data and data[coin_id].get('price_usd'):
+        if coin_id in data:
             try:
                 change = float(data[coin_id]['percent_change_24h'])
                 if change > max_change:
@@ -319,6 +341,7 @@ def build_hot_coin_message():
             f"<b>ورود به ربات</b></a>"
         )
     return msg
+
 
 # =====================================================
 # ارسال خودکار قیمت‌ها
@@ -354,6 +377,7 @@ def auto_post_prices():
             print(f"❌ خطا در ارسال خودکار: {e}")
         time.sleep(60)
 
+
 # =====================================================
 # کیبوردها
 # =====================================================
@@ -372,6 +396,7 @@ def reply_main_panel(user_id):
         markup.add("📣 ارسال پیام همگانی", "📊 آمار کاربران")
     return markup
 
+
 def reply_shop_panel():
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     markup.add(
@@ -380,6 +405,7 @@ def reply_shop_panel():
         "🔙 برگشت به منو"
     )
     return markup
+
 
 def reply_currency_shop_panel():
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
@@ -390,6 +416,7 @@ def reply_currency_shop_panel():
         "🔙 برگشت به فروشگاه"
     )
     return markup
+
 
 def reply_nft_shop_panel():
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
@@ -402,10 +429,12 @@ def reply_nft_shop_panel():
     )
     return markup
 
+
 def reply_cancel_panel():
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
     markup.add("🔙 انصراف و بازگشت")
     return markup
+
 
 def inline_convert_panel():
     markup = types.InlineKeyboardMarkup(row_width=2)
@@ -424,6 +453,7 @@ def inline_convert_panel():
     ))
     return markup
 
+
 # =====================================================
 # پرداخت اشتراک پین با تلگرام استارز
 # =====================================================
@@ -435,6 +465,7 @@ def checkout(pre_checkout_query):
         ok=True,
         error_message="پرداخت با خطا مواجه شد."
     )
+
 
 @bot.message_handler(content_types=['successful_payment'])
 def got_payment(message):
@@ -451,6 +482,7 @@ def got_payment(message):
         parse_mode="HTML",
         reply_markup=reply_shop_panel()
     )
+
 
 # =====================================================
 # شروع و عضویت کانال
@@ -525,6 +557,7 @@ def start(message):
             parse_mode="HTML",
             reply_markup=reply_main_panel(user_id)
         )
+
 
 # =====================================================
 # کال‌بک‌ها
@@ -678,6 +711,7 @@ def callback(call):
         except Exception:
             pass
 
+
 # =====================================================
 # پیام‌های اصلی و منوها
 # =====================================================
@@ -763,6 +797,7 @@ def fallback(message):
             user_states.pop(user_id, None)
             return
 
+        # 👇 تغییرات NFT از اینجا شروع میشه
         elif state == "nft_link":
             if not text.startswith("https://t.me/nft/"):
                 bot.reply_to(message, "❌ لطفاً یک لینک معتبر NFT تلگرام ارسال کنید (مثلاً: https://t.me/nft/...)", reply_markup=reply_cancel_panel())
@@ -806,6 +841,7 @@ def fallback(message):
                 types.InlineKeyboardButton("✅ تأیید NFT", callback_data=f"approve_nft_{ad_id}"),
                 types.InlineKeyboardButton("❌ رد NFT", callback_data=f"reject_nft_{ad_id}")
             )
+            # ارسال لینک به ادمین تا تلگرام خودش پیش‌نمایش بسازه
             bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup, disable_web_page_preview=False)
 
             bot.reply_to(
@@ -815,6 +851,7 @@ def fallback(message):
             )
             user_states.pop(user_id, None)
             return
+        # 👆 تغییرات NFT تا اینجا
 
         elif state == "convert":
             coin_id = state_data["coin_id"]
@@ -823,7 +860,7 @@ def fallback(message):
                 if amount <= 0:
                     raise ValueError
 
-                usd_rate = get_toman_price(force_refresh=True)
+                usd_rate = get_toman_price()
                 if usd_rate <= 0:
                     bot.reply_to(
                         message,
@@ -848,8 +885,7 @@ def fallback(message):
                 else:
                     coin_info = COINS[coin_id]
                     prices = get_crypto_prices()
-                    
-                    if coin_id in prices and prices[coin_id].get('price_usd'):
+                    if coin_id in prices:
                         coin_usd = float(prices[coin_id]['price_usd'])
                         total_toman = amount * coin_usd * usd_rate
                         bot.reply_to(
@@ -864,12 +900,13 @@ def fallback(message):
                             reply_markup=reply_main_panel(user_id)
                         )
                     else:
-                        bot.reply_to(message, "⚠️ قیمت این ارز در حال حاضر اطلاعات متغیر است.", reply_markup=reply_main_panel(user_id))
+                        bot.reply_to(message, "⚠️ قیمت در دسترس نیست.", reply_markup=reply_main_panel(user_id))
             except (ValueError, KeyError):
                 bot.reply_to(message, "❌ لطفاً یک عدد معتبر و مثبت وارد کنید.", reply_markup=reply_main_panel(user_id))
             user_states.pop(user_id, None)
             return
 
+    # حالت ارسال پیام همگانی مدیر
     if user_states.get(user_id) == 'waiting_for_broadcast' and str(user_id) == str(ADMIN_USER_ID):
         bot.reply_to(message, "⏳ در حال ارسال پیام... لطفاً صبر کنید.")
         success = 0
@@ -894,6 +931,8 @@ def fallback(message):
         user_states.pop(user_id, None)
         return
 
+    # ----------------- دکمه‌های منوی اصلی -----------------
+
     if text == "💰 قیمت لحظه‌ای":
         bot.reply_to(
             message, build_price_message(), parse_mode="HTML",
@@ -901,11 +940,9 @@ def fallback(message):
         )
 
     elif text == "🔄 به‌روزرسانی":
-        global last_fetch_time, last_toman_time, cached_toman_rate, cached_data
+        global last_fetch_time, last_toman_time
         last_fetch_time = 0
         last_toman_time = 0
-        cached_toman_rate = 0  # پاکسازی کامل حافظه موقت دلار
-        cached_data = None     # پاکسازی کامل حافظه موقت ارزها
         get_toman_price(force_refresh=True)
         bot.reply_to(
             message, build_price_message(), parse_mode="HTML",
@@ -935,6 +972,8 @@ def fallback(message):
         )
         bot.reply_to(message, profile_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
 
+    # ----------------- فروشگاه اصلی -----------------
+
     elif text == "🏪 فروشگاه تستون":
         shop_text = (
             "🏪 <b>به فروشگاه تستون خوش آمدید!</b>\n\n"
@@ -959,6 +998,8 @@ def fallback(message):
             parse_mode="HTML", reply_markup=reply_nft_shop_panel()
         )
 
+    # ----------------- ثبت آگهی ارز -----------------
+
     elif text == "💰 فروش ارز" or text == "🛒 خرید ارز":
         ad_type = "sell" if text == "💰 فروش ارز" else "buy"
         user_states[user_id] = {"state": "shop_coin", "type": ad_type}
@@ -968,6 +1009,8 @@ def fallback(message):
             reply_markup=reply_cancel_panel()
         )
 
+    # ----------------- ثبت آگهی NFT (تغییر یافته) -----------------
+
     elif text == "➕ فروش NFT":
         user_states[user_id] = {"state": "nft_link"}
         bot.reply_to(
@@ -975,6 +1018,8 @@ def fallback(message):
             "🔗 لطفاً لینک NFT تلگرام خود را ارسال کنید (مثلاً: https://t.me/nft/ChillFlame-...):",
             reply_markup=reply_cancel_panel()
         )
+
+    # ----------------- خرید اشتراک پین -----------------
 
     elif text == "⭐ خرید اشتراک پین (20 استارز)":
         prices = [types.LabeledPrice(label="اشتراک پین یک ماهه", amount=20)]
@@ -987,6 +1032,8 @@ def fallback(message):
             currency="XTR",
             prices=prices
         )
+
+    # ----------------- فهرست آگهی‌های ارز -----------------
 
     elif text in ("📋 لیست آگهی‌های ارز", "📂 آگهی‌های ارز من"):
         if text == "📂 آگهی‌های ارز من":
@@ -1018,6 +1065,8 @@ def fallback(message):
                         callback_data=f"del_ad_{ad['_id']}"
                     ))
                 bot.send_message(message.chat.id, ad_text, parse_mode="HTML", reply_markup=markup)
+
+    # ----------------- فهرست آگهی‌های NFT (تغییر یافته) -----------------
 
     elif text in ("🖼 لیست آگهی‌های NFT", "📂 آگهی‌های NFT من"):
         query = {"category": "nft"}
@@ -1054,13 +1103,16 @@ def fallback(message):
                         "📩 ارتباط با فروشنده",
                         callback_data=f"contact_nft_{ad['_id']}"
                     ))
+                # ارسال پیام با لینک تا تلگرام خودش پیش‌نمایش زیبا رو بسازه
                 bot.send_message(
                     message.chat.id,
                     nft_text,
                     parse_mode="HTML",
                     reply_markup=markup,
-                    disable_web_page_preview=False
+                    disable_web_page_preview=False # 👈 این خط باعث میشه تلگرام عکس رو خودش نشون بده
                 )
+
+    # ----------------- جایزه و دعوت دوستان -----------------
 
     elif text == "🎁 جایزه":
         user = users_col.find_one({"user_id": user_id_str})
@@ -1079,6 +1131,8 @@ def fallback(message):
             f"🔗 <code>{safe_text(ref_link)}</code>"
         )
         bot.reply_to(message, ref_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
+
+    # ----------------- Market Index -----------------
 
     elif text == "📊 Market Index":
         try:
@@ -1101,6 +1155,8 @@ def fallback(message):
         except Exception:
             bot.reply_to(message, "❌ خطا در دریافت شاخص بازار", reply_markup=reply_main_panel(user_id))
 
+    # ----------------- قوانین -----------------
+
     elif text == "📜 قوانین":
         rules = (
             "📜 <b>قوانین ربات تستون</b>\n\n"
@@ -1114,6 +1170,8 @@ def fallback(message):
         )
         bot.reply_to(message, rules, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
 
+    # ----------------- راهنما -----------------
+
     elif text == "📖 راهنما":
         guide_text = (
             "📖 <b>راهنمای جامع ربات تستون</b>\n\n"
@@ -1126,6 +1184,8 @@ def fallback(message):
             "🔹 <b>جایزه:</b> با دعوت از دوستان، پس از هر ۵ دعوت موفق، توکن تبلیغات رایگان دریافت کنید."
         )
         bot.reply_to(message, guide_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
+
+    # ----------------- پشتیبانی و تبلیغات -----------------
 
     elif text == "📞 پشتیبانی":
         bot.reply_to(
@@ -1142,6 +1202,8 @@ def fallback(message):
             parse_mode="HTML",
             reply_markup=reply_main_panel(user_id)
         )
+
+    # ----------------- بخش مدیریت -----------------
 
     elif text == "📊 آمار کاربران" and str(user_id) == str(ADMIN_USER_ID):
         total_users = users_col.count_documents({})
@@ -1171,6 +1233,7 @@ def fallback(message):
     elif text == "🔙 برگشت به منو":
         user_states.pop(user_id, None)
         bot.reply_to(message, "📋 منوی اصلی:", reply_markup=reply_main_panel(user_id))
+
 
 # =====================================================
 # اجرای ربات
