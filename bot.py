@@ -64,7 +64,6 @@ cached_data = None
 last_fetch_time = 0
 cached_toman_rate = 0
 last_toman_time = 0
-last_toman_source = ""
 user_states = {}
 
 # =====================================================
@@ -124,47 +123,24 @@ def get_crypto_prices():
     ids = ",".join(COINS.keys())
     url = f"https://api.coinlore.net/api/ticker/?id={ids}"
 
-    result = {}
-
     try:
         response = requests.get(url, timeout=15)
         response.raise_for_status()
         data = response.json()
         result = {str(item['id']): item for item in data}
-    except Exception as e:
-        print(f"❌ خطا در دریافت قیمت از CoinLore: {e}")
-        result = cached_data if cached_data else {}
-
-    # 👇 سیستم پشتیبان اختصاصی برای تون کوین (اگر CoinLore دیتا نداد)
-    if "43770" not in result or not result.get("43770", {}).get("price_usd"):
-        try:
-            cg_url = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=the-open-network"
-            cg_res = requests.get(cg_url, timeout=10).json()
-            if cg_res and len(cg_res) > 0:
-                ton_data = cg_res[0]
-                result["43770"] = {
-                    "id": "43770",
-                    "symbol": "TON",
-                    "price_usd": str(ton_data["current_price"]),
-                    "percent_change_24h": str(ton_data["price_change_percentage_24h"] or 0),
-                    "market_cap_usd": str(ton_data["market_cap"])
-                }
-                print("✅ قیمت تون کوین از CoinGecko دریافت شد.")
-        except Exception as e:
-            print(f"❌ خطا در دریافت تون کوین از CoinGecko: {e}")
-
-    if result:
         cached_data = result
         last_fetch_time = current_time
-
-    return result
+        return result
+    except Exception as e:
+        print(f"❌ خطا در دریافت قیمت ارزها: {e}")
+        return cached_data if cached_data else {}
 
 # =====================================================
 # دریافت نرخ دلار به تومان
 # =====================================================
 
 def get_toman_price(force_refresh=False):
-    global cached_toman_rate, last_toman_time, last_toman_source
+    global cached_toman_rate, last_toman_time
     current_time = time.time()
 
     if (
@@ -179,64 +155,52 @@ def get_toman_price(force_refresh=False):
         "Accept": "application/json"
     }
 
+    # تلاش اول: والکس
     try:
         url = "https://api.wallex.ir/v1/otc/markets"
         response = requests.get(url, headers=headers, timeout=10)
         response.raise_for_status()
         res = response.json()
-        result = res.get("result", {})
-        symbols = result.get("symbols", {})
-        market = symbols.get("USDTTMN")
-
-        if not market:
-            market = result.get("USDTTMN", {})
-
-        if not market and isinstance(result, list):
-            for item in result:
+        
+        rate = 0
+        if "result" in res and isinstance(res["result"], dict):
+            if "USDTTMN" in res["result"] and "stats" in res["result"]["USDTTMN"]:
+                rate = float(res["result"]["USDTTMN"]["stats"].get("lastPrice", 0))
+            elif "symbols" in res["result"] and "USDTTMN" in res["result"]["symbols"]:
+                rate = float(res["result"]["symbols"]["USDTTMN"]["stats"].get("lastPrice", 0))
+        elif "result" in res and isinstance(res["result"], list):
+            for item in res["result"]:
                 if item.get("symbol") == "USDTTMN":
-                    market = item
+                    rate = float(item.get("stats", {}).get("lastPrice", 0))
                     break
-
-        if market:
-            rate_value = market.get("stats", {}).get("lastPrice")
-            if rate_value is not None:
-                rate = float(rate_value)
-                if 1000 < rate < 10000000:
-                    cached_toman_rate = rate
-                    last_toman_time = time.time()
-                    last_toman_source = "Wallex"
-                    print(f"✅ نرخ دلار از والکس دریافت شد: {rate:,.0f} تومان")
-                    return rate
-
-        print("⚠️ نرخ دلار در پاسخ والکس پیدا نشد.")
+                    
+        if rate > 1000:
+            cached_toman_rate = rate
+            last_toman_time = time.time()
+            return rate
     except Exception as e:
         print(f"❌ خطای دریافت نرخ از والکس: {e}")
 
+    # تلاش دوم: نوبیتکس
     try:
         url = "https://apiv2.nobitex.ir/v3/orderbook/USDTIRT"
         response = requests.get(url, headers=headers, timeout=10)
         response.raise_for_status()
         res = response.json()
         rate_value = res.get("lastTradePrice")
-
         if rate_value is not None:
             rate = float(rate_value) / 10
-            if 1000 < rate < 10000000:
+            if rate > 1000:
                 cached_toman_rate = rate
                 last_toman_time = time.time()
-                last_toman_source = "Nobitex"
-                print(f"✅ نرخ دلار از نوبیتکس دریافت شد: {rate:,.0f} تومان")
                 return rate
-
-        print("⚠️ نرخ دلار در پاسخ نوبیتکس معتبر نیست.")
     except Exception as e:
         print(f"❌ خطای دریافت نرخ از نوبیتکس: {e}")
 
+    # اگر هر دو خطا دادن، آخرین قیمت رو نشون بده (تا صفر نشه)
     if cached_toman_rate > 0:
-        print("⚠️ دریافت نرخ جدید ناموفق بود؛ از آخرین نرخ ذخیره‌شده استفاده می‌شود.")
         return cached_toman_rate
 
-    print("❌ دریافت نرخ دلار از هیچ منبعی موفق نبود.")
     return 0
 
 # =====================================================
@@ -251,7 +215,7 @@ def build_price_message():
     message = f"📊 <b>قیمت لحظه‌ای {len(COINS)} ارز دیجیتال برتر (دلار)</b>\n\n"
 
     for coin_id, info in COINS.items():
-        # بررسی اینکه آیا ارز در دیتا هست و قیمت معتبر داره یا نه
+        # اگر ارز در دیتا بود و قیمتش معتبر بود، نشون بده
         if coin_id in data and data[coin_id].get('price_usd'):
             item = data[coin_id]
             try:
@@ -288,25 +252,26 @@ def build_price_message():
                 f"   مارکت‌کپ: {mcap_str}\n\n"
             )
         else:
-            # 👇 اگر قیمت دریافت نشد (مثل شیبا یا سویی)، بنویس «متغیر»
-            message += f"<b>{info['sym']}</b> | متغیر\n\n"
+            # دقیقاً طبق خواسته شما: اطلاعات متغیر است
+            message += f"<b>{info['sym']}</b> | اطلاعات متغیر است\n\n"
 
     message += "➖➖➖➖➖➖➖➖\n"
+    
+    # قیمت دلار
     if usd_rate > 0:
         message += f"💵 <b>دلار آمریکا</b> | {usd_rate:,.0f} تومان\n"
-        if time.time() - last_toman_time > CACHE_DURATION:
-            message += "⚠️ <i>نرخ جدید دریافت نشد؛ آخرین نرخ ذخیره‌شده نمایش داده شده است.</i>\n"
     else:
-        message += "💵 <b>دلار آمریکا</b> | ❌ دریافت ناموفق\n"
+        message += "💵 <b>دلار آمریکا</b> | اطلاعات متغیر است\n"
 
     message += "🥇 <b>طلای ۱۸ عیار (گرم)</b> | \n"
     message += "➖➖➖➖➖➖➖➖\n\n"
+    
     time_str = (
         datetime.fromtimestamp(last_fetch_time).strftime('%H:%M:%S')
         if last_fetch_time > 0 else "نامشخص"
     )
     message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n"
-    message += "🌐 <i>منبع: CoinLore, CoinGecko, Wallex, Nobitex</i>"
+    message += "🌐 <i>منبع: CoinLore, Wallex, Nobitex</i>"
 
     if BOT_USERNAME:
         message += (
@@ -861,7 +826,7 @@ def fallback(message):
                 if amount <= 0:
                     raise ValueError
 
-                usd_rate = get_toman_price()
+                usd_rate = get_toman_price(force_refresh=True) # اینجا هم اجبار به دریافت جدید میکنیم
                 if usd_rate <= 0:
                     bot.reply_to(
                         message,
@@ -902,7 +867,7 @@ def fallback(message):
                             reply_markup=reply_main_panel(user_id)
                         )
                     else:
-                        bot.reply_to(message, "⚠️ قیمت این ارز در حال حاضر متغیر است و در دسترس نیست.", reply_markup=reply_main_panel(user_id))
+                        bot.reply_to(message, "⚠️ قیمت این ارز در حال حاضر اطلاعات متغیر است.", reply_markup=reply_main_panel(user_id))
             except (ValueError, KeyError):
                 bot.reply_to(message, "❌ لطفاً یک عدد معتبر و مثبت وارد کنید.", reply_markup=reply_main_panel(user_id))
             user_states.pop(user_id, None)
