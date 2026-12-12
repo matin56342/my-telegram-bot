@@ -1,4 +1,5 @@
 pyTelegramBotAPI
-Flask
-requests
 pymongo
+requests
+dnspython
+Flask
