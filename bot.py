@@ -70,6 +70,7 @@ cached_toman_rate = 0
 last_toman_time = 0
 last_toman_source = ""
 user_states = {}
+pending_price_ad_text = {}
 
 
 # =====================================================
@@ -356,16 +357,19 @@ def build_price_message():
             f"<b>ورود به ربات</b></a>"
         )
 
-    # تبلیغ انتهای پیام: متن و لینک جداگانه و امن نمایش داده می‌شوند.
+    # تبلیغ انتهای پیام؛ متن و لینک در دو بخش مرتب و با فاصله نمایش داده می‌شوند.
     try:
         price_ad = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
         ad_text = (price_ad.get("text") or "").strip()
         ad_link = (price_ad.get("link") or "").strip()
         if ad_text:
-            message += "\\n\\n➖➖➖➖➖➖➖➖\\n" + escape(ad_text)
+            # پاک‌سازی فاصله‌های اضافی ابتدا/انتهای خطوط و جلوگیری از تفسیر HTML.
+            clean_lines = [line.rstrip() for line in ad_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+            clean_text = "\n".join(clean_lines).strip()
+            message += "\n\n\n" + escape(clean_text)
             if ad_link:
                 safe_link = escape(ad_link, quote=True)
-                message += f"\n🔗 <a href=\"{safe_link}\">{escape(ad_link)}</a>"
+                message += f"\n\n<a href=\"{safe_link}\">{escape(ad_link)}</a>"
     except Exception as ad_error:
         print(f"⚠️ خطا در خواندن تبلیغ انتهای لیست: {ad_error}")
 
@@ -877,6 +881,7 @@ def fallback(message):
 
     if text == "/cancel" or text == "🔙 انصراف و بازگشت":
         user_states.pop(user_id, None)
+        pending_price_ad_text.pop(user_id, None)
         bot.reply_to(
             message,
             "❌ عملیات لغو شد.",
@@ -1050,12 +1055,16 @@ def fallback(message):
             user_states.pop(user_id, None)
             return
 
-    # حالت ثبت/ویرایش تبلیغ انتهای پیام لیست قیمت؛ فقط مدیر دسترسی دارد.
-    if user_states.get(user_id) == 'waiting_for_price_list_ad' and str(user_id) == str(ADMIN_USER_ID):
+    # ثبت تبلیغ انتهای لیست در دو مرحله؛ فقط مدیر کانال دسترسی دارد.
+    if str(user_id) == str(ADMIN_USER_ID) and user_states.get(user_id) in (
+        'waiting_for_price_ad_text', 'waiting_for_price_ad_link'
+    ):
         ad_input = (message.text or "").strip()
+
         if ad_input == "/remove_ad":
             try:
                 price_ad_col.delete_one({"_id": "price_list_ad"})
+                pending_price_ad_text.pop(user_id, None)
                 bot.reply_to(message, "✅ تبلیغ انتهای لیست حذف شد.", reply_markup=reply_main_panel(user_id))
             except Exception as ad_error:
                 print(f"❌ خطا در حذف تبلیغ انتهای لیست: {ad_error}")
@@ -1063,53 +1072,57 @@ def fallback(message):
             user_states.pop(user_id, None)
             return
 
-        if len(ad_input) > 2500:
+        if user_states.get(user_id) == 'waiting_for_price_ad_text':
+            # متن می‌تواند چندخطی باشد؛ فقط فاصله‌های حاشیه‌ای حذف می‌شوند.
+            clean_lines = [line.rstrip() for line in ad_input.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+            ad_text = "\n".join(clean_lines).strip()
+            if not ad_text:
+                bot.reply_to(message, "⚠️ متن تبلیغ خالی است. متن تبلیغ را در یک پیام بفرست.", reply_markup=reply_cancel_panel())
+                return
+            if len(ad_text) > 2500:
+                bot.reply_to(message, "❌ متن تبلیغ خیلی طولانی است. حداکثر ۲۵۰۰ کاراکتر ارسال کن.", reply_markup=reply_cancel_panel())
+                return
+            pending_price_ad_text[user_id] = ad_text
+            user_states[user_id] = 'waiting_for_price_ad_link'
             bot.reply_to(
                 message,
-                "❌ متن تبلیغ خیلی طولانی است. حداکثر ۲۵۰۰ کاراکتر ارسال کن.",
+                "✅ متن تبلیغ دریافت شد.\n\nحالا لینک کانال را در یک پیام جداگانه بفرست (مثلاً https://t.me/YourChannel).\nبرای انصراف /cancel و برای حذف تبلیغ فعلی /remove_ad را بفرست.",
                 reply_markup=reply_cancel_panel()
             )
             return
 
-        lines = [line.strip() for line in ad_input.splitlines() if line.strip()]
-        if len(lines) != 2:
-            bot.reply_to(
-                message,
-                "⚠️ تبلیغ باید دقیقاً در دو خط باشد:\\n"
-                "<code>(متن تبلیغ)</code>\\n"
-                "<code>(https://t.me/YourChannel)</code>",
-                parse_mode="HTML",
-                reply_markup=reply_cancel_panel()
-            )
+        if user_states.get(user_id) == 'waiting_for_price_ad_link':
+            ad_link = ad_input.strip().strip("<>")
+            parsed_link = urlparse(ad_link)
+            if parsed_link.scheme not in ("http", "https") or not parsed_link.netloc or any(ch.isspace() for ch in ad_link):
+                bot.reply_to(
+                    message,
+                    "⚠️ لینک معتبر نیست. لطفاً لینک کامل کانال را با https:// یا http:// بفرست.",
+                    reply_markup=reply_cancel_panel()
+                )
+                return
+            ad_text = pending_price_ad_text.get(user_id, "")
+            if not ad_text:
+                user_states[user_id] = 'waiting_for_price_ad_text'
+                bot.reply_to(message, "متن تبلیغ پیدا نشد؛ لطفاً ابتدا متن تبلیغ را بفرست.", reply_markup=reply_cancel_panel())
+                return
+            try:
+                price_ad_col.update_one(
+                    {"_id": "price_list_ad"},
+                    {"$set": {"text": ad_text, "link": ad_link, "updated_at": datetime.now()}},
+                    upsert=True
+                )
+                bot.reply_to(
+                    message,
+                    "✅ تبلیغ ذخیره شد. از ارسال بعدی، متن و لینک با فاصله مناسب در انتهای لیست قیمت نمایش داده می‌شوند.",
+                    reply_markup=reply_main_panel(user_id)
+                )
+            except Exception as ad_error:
+                print(f"❌ خطا در ذخیره تبلیغ انتهای لیست: {ad_error}")
+                bot.reply_to(message, "❌ ذخیره تبلیغ انجام نشد. دوباره تلاش کن.", reply_markup=reply_main_panel(user_id))
+            pending_price_ad_text.pop(user_id, None)
+            user_states.pop(user_id, None)
             return
-
-        ad_text = lines[0].strip().strip("()").strip()
-        ad_link = lines[1].strip().strip("()").strip()
-        parsed_link = urlparse(ad_link)
-        if not ad_text or parsed_link.scheme not in ("http", "https") or not parsed_link.netloc:
-            bot.reply_to(
-                message,
-                "❌ متن تبلیغ یا لینک معتبر نیست. لینک باید با https:// یا http:// شروع شود.",
-                reply_markup=reply_cancel_panel()
-            )
-            return
-
-        try:
-            price_ad_col.update_one(
-                {"_id": "price_list_ad"},
-                {"$set": {"text": ad_text, "link": ad_link, "updated_at": datetime.now()}},
-                upsert=True
-            )
-            bot.reply_to(
-                message,
-                "✅ متن تبلیغ و لینک کانال ذخیره شدند و از ارسال بعدی در انتهای لیست قیمت نمایش داده می‌شوند.",
-                reply_markup=reply_main_panel(user_id)
-            )
-        except Exception as ad_error:
-            print(f"❌ خطا در ذخیره تبلیغ انتهای لیست: {ad_error}")
-            bot.reply_to(message, "❌ ذخیره تبلیغ انجام نشد. دوباره تلاش کن.", reply_markup=reply_main_panel(user_id))
-        user_states.pop(user_id, None)
-        return
 
     # حالت ارسال پیام همگانی مدیر
     if user_states.get(user_id) == 'waiting_for_broadcast' and str(user_id) == str(ADMIN_USER_ID):
@@ -1393,7 +1406,7 @@ def fallback(message):
     elif text == "📢 تبلیغات":
         bot.reply_to(
             message,
-            f"📢 <b>تبلیغات</b>\n\nبرای ثبت تبلیغ در ربات با آیدی زیر در پیام خصوصی ارتباط برقرار کنید:\n\n👤 @{ADMIN_USERNAME}",
+            "📢 <b>تبلیغات</b>\n\nبرای تبلیغات در مجموعه تستون به آیدی زیر پیام دهید:\n\n👤 @spider_ff1",
             parse_mode="HTML",
             reply_markup=reply_main_panel(user_id)
         )
@@ -1422,20 +1435,19 @@ def fallback(message):
         )
 
     elif text == "✏️ تبلیغ انتهای لیست قیمت" and str(user_id) == str(ADMIN_USER_ID):
-        user_states[user_id] = 'waiting_for_price_list_ad'
+        user_states[user_id] = 'waiting_for_price_ad_text'
+        pending_price_ad_text.pop(user_id, None)
         current_ad = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
         current_text = current_ad.get("text", "")
         current_link = current_ad.get("link", "")
         prompt = (
-            "✏️ <b>ویرایش تبلیغ انتهای لیست قیمت</b>\\n\\n"
-            "تبلیغ را دقیقاً در دو خط بفرست:\\n"
-            "<code>(متن معرفی کانال یا تبلیغ)</code>\\n"
-            "<code>(https://t.me/YourChannel)</code>\\n\\n"
-            "خط اول متن تبلیغ و خط دوم لینک کانال است؛ لینک در پیام قیمت قابل کلیک می‌شود.\\n"
-            "برای حذف تبلیغ /remove_ad و برای انصراف /cancel را بفرست.\\n\\n"
+            "✏️ <b>ثبت تبلیغ انتهای لیست قیمت</b>\n\n"
+            "مرحله اول: متن تبلیغ را در یک پیام بفرست. لازم نیست قالب یا تعداد فاصله‌های خاصی رعایت کنی؛ متن چندخطی هم پذیرفته می‌شود.\n\n"
+            "بعد از دریافت متن، لینک کانال را جداگانه از تو می‌خواهم.\n"
+            "برای حذف تبلیغ فعلی /remove_ad و برای انصراف /cancel را بفرست.\n\n"
             + (
-                "📝 <b>تبلیغ فعلی:</b>\\n" + escape(current_text)
-                + ("\\n" + escape(current_link) if current_link else "")
+                "📝 <b>متن فعلی:</b>\n" + escape(current_text)
+                + ("\n\n🔗 " + escape(current_link) if current_link else "")
                 if current_text else "ℹ️ هنوز تبلیغی ثبت نشده است."
             )
         )
