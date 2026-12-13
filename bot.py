@@ -10,6 +10,7 @@ import string
 import threading
 import inspect
 from html import escape
+from urllib.parse import urlparse
 from types import SimpleNamespace
 from pymongo import MongoClient
 from bson.objectid import ObjectId
@@ -355,12 +356,16 @@ def build_price_message():
             f"<b>ورود به ربات</b></a>"
         )
 
-    # تبلیغ اختیاری که مدیر از پنل تنظیم می‌کند؛ متن قیمت‌ها دست‌نخورده می‌ماند.
+    # تبلیغ انتهای پیام: متن و لینک جداگانه و امن نمایش داده می‌شوند.
     try:
         price_ad = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
-        ad_text = price_ad.get("text", "").strip()
+        ad_text = (price_ad.get("text") or "").strip()
+        ad_link = (price_ad.get("link") or "").strip()
         if ad_text:
-            message += "\n\n➖➖➖➖➖➖➖➖\n📢 <b>تبلیغات</b>\n" + ad_text
+            message += "\\n\\n➖➖➖➖➖➖➖➖\\n" + escape(ad_text)
+            if ad_link:
+                safe_link = escape(ad_link, quote=True)
+                message += f"\n🔗 <a href=\"{safe_link}\">{escape(ad_link)}</a>"
     except Exception as ad_error:
         print(f"⚠️ خطا در خواندن تبلیغ انتهای لیست: {ad_error}")
 
@@ -451,20 +456,14 @@ def auto_post_prices():
 # =====================================================
 
 def colored_button(text, *args, **kwargs):
-    """
-    دکمه شیشه‌ای با رنگ‌های جدید تلگرام، در صورت پشتیبانی نسخه کتابخانه.
-    اگر نسخه pyTelegramBotAPI یا Bot API قدیمی باشد، دکمه معمولی ساخته می‌شود.
-    """
+    """ساخت دکمه شیشه‌ای رنگی؛ در صورت پشتیبانی نسخه کتابخانه."""
     label = str(text)
-    style = None
-
-    if any(word in label for word in ("تأیید", "عضو شدم", "ارتباط با فروشنده")):
+    if any(word in label for word in ("تأیید", "عضو شدم", "ارتباط با فروشنده", "ثبت")):
         style = "success"
-    elif any(word in label for word in ("رد", "حذف", "برداشتن", "انصراف")):
+    elif any(word in label for word in ("رد", "حذف", "برداشتن", "انصراف", "لغو")):
         style = "danger"
-    elif any(word in label for word in ("قیمت", "به‌روزرسانی", "فروشگاه", "خرید", "فروش")):
+    else:
         style = "primary"
-
     try:
         parameters = inspect.signature(types.InlineKeyboardButton.__init__).parameters
         supports_style = "style" in parameters or any(
@@ -472,14 +471,11 @@ def colored_button(text, *args, **kwargs):
         )
     except (TypeError, ValueError):
         supports_style = False
-
-    if style and supports_style and "style" not in kwargs:
+    if supports_style and "style" not in kwargs:
         kwargs["style"] = style
-
     try:
         return types.InlineKeyboardButton(text, *args, **kwargs)
-    except TypeError:
-        # سازگاری با نسخه‌های قدیمی کتابخانه
+    except (TypeError, ValueError):
         kwargs.pop("style", None)
         return types.InlineKeyboardButton(text, *args, **kwargs)
 
@@ -684,6 +680,14 @@ def callback(call):
         selected_text = _MENU_CALLBACK_TEXT.get(callback_key)
         if selected_text is None:
             bot.answer_callback_query(call.id, "این دکمه منقضی شده؛ منو را دوباره باز کنید.")
+            return
+        admin_only_buttons = {
+            "📣 ارسال پیام همگانی",
+            "📊 آمار کاربران",
+            "✏️ تبلیغ انتهای لیست قیمت",
+        }
+        if selected_text in admin_only_buttons and str(user_id) != str(ADMIN_USER_ID):
+            bot.answer_callback_query(call.id, "⛔ این گزینه فقط برای مدیریت کانال فعال است.", show_alert=True)
             return
         try:
             bot.answer_callback_query(call.id)
@@ -1048,38 +1052,59 @@ def fallback(message):
 
     # حالت ثبت/ویرایش تبلیغ انتهای پیام لیست قیمت؛ فقط مدیر دسترسی دارد.
     if user_states.get(user_id) == 'waiting_for_price_list_ad' and str(user_id) == str(ADMIN_USER_ID):
-        ad_text = (message.text or "").strip()
-        if ad_text == "/remove_ad":
+        ad_input = (message.text or "").strip()
+        if ad_input == "/remove_ad":
             try:
                 price_ad_col.delete_one({"_id": "price_list_ad"})
-                bot.reply_to(message, "✅ تبلیغ انتهای لیست حذف شد. از ارسال بعدی، بخش تبلیغات نمایش داده نمی‌شود.", reply_markup=reply_main_panel(user_id))
+                bot.reply_to(message, "✅ تبلیغ انتهای لیست حذف شد.", reply_markup=reply_main_panel(user_id))
             except Exception as ad_error:
                 print(f"❌ خطا در حذف تبلیغ انتهای لیست: {ad_error}")
                 bot.reply_to(message, "❌ حذف تبلیغ انجام نشد. دوباره تلاش کن.", reply_markup=reply_main_panel(user_id))
             user_states.pop(user_id, None)
             return
-        if len(ad_text) > 2500:
+
+        if len(ad_input) > 2500:
             bot.reply_to(
                 message,
-                "❌ متن تبلیغ خیلی طولانی است. لطفاً حداکثر ۲۵۰۰ کاراکتر ارسال کنید.",
+                "❌ متن تبلیغ خیلی طولانی است. حداکثر ۲۵۰۰ کاراکتر ارسال کن.",
                 reply_markup=reply_cancel_panel()
             )
             return
+
+        lines = [line.strip() for line in ad_input.splitlines() if line.strip()]
+        if len(lines) != 2:
+            bot.reply_to(
+                message,
+                "⚠️ تبلیغ باید دقیقاً در دو خط باشد:\\n"
+                "<code>(متن تبلیغ)</code>\\n"
+                "<code>(https://t.me/YourChannel)</code>",
+                parse_mode="HTML",
+                reply_markup=reply_cancel_panel()
+            )
+            return
+
+        ad_text = lines[0].strip().strip("()").strip()
+        ad_link = lines[1].strip().strip("()").strip()
+        parsed_link = urlparse(ad_link)
+        if not ad_text or parsed_link.scheme not in ("http", "https") or not parsed_link.netloc:
+            bot.reply_to(
+                message,
+                "❌ متن تبلیغ یا لینک معتبر نیست. لینک باید با https:// یا http:// شروع شود.",
+                reply_markup=reply_cancel_panel()
+            )
+            return
+
         try:
-            if ad_text:
-                price_ad_col.update_one(
-                    {"_id": "price_list_ad"},
-                    {"$set": {"text": ad_text, "updated_at": datetime.now()}},
-                    upsert=True
-                )
-                result_text = (
-                    "✅ تبلیغ ذخیره شد و از ارسال بعدی، در انتهای پیام لیست قیمت نمایش داده می‌شود.\n\n"
-                    "برای لینک قابل کلیک می‌توانی از قالب HTML استفاده کنی؛ مثلاً:\n"
-                    '<code>&lt;a href="https://t.me/YourChannel"&gt;مشاهده کانال&lt;/a&gt;</code>'
-                )
-            else:
-                result_text = "❌ متن تبلیغ خالی است. برای حذف تبلیغ، دستور /remove_ad را ارسال کن."
-            bot.reply_to(message, result_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
+            price_ad_col.update_one(
+                {"_id": "price_list_ad"},
+                {"$set": {"text": ad_text, "link": ad_link, "updated_at": datetime.now()}},
+                upsert=True
+            )
+            bot.reply_to(
+                message,
+                "✅ متن تبلیغ و لینک کانال ذخیره شدند و از ارسال بعدی در انتهای لیست قیمت نمایش داده می‌شوند.",
+                reply_markup=reply_main_panel(user_id)
+            )
         except Exception as ad_error:
             print(f"❌ خطا در ذخیره تبلیغ انتهای لیست: {ad_error}")
             bot.reply_to(message, "❌ ذخیره تبلیغ انجام نشد. دوباره تلاش کن.", reply_markup=reply_main_panel(user_id))
@@ -1400,13 +1425,19 @@ def fallback(message):
         user_states[user_id] = 'waiting_for_price_list_ad'
         current_ad = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
         current_text = current_ad.get("text", "")
+        current_link = current_ad.get("link", "")
         prompt = (
-            "✏️ <b>ویرایش تبلیغ انتهای لیست قیمت</b>\n\n"
-            "متن تبلیغ را ارسال کن. این متن فقط در انتهای پیام قیمت‌ها اضافه می‌شود و به بخش قیمت ارزها دست نمی‌زند.\n\n"
-            "برای لینک قابل کلیک می‌توانی از HTML استفاده کنی؛ مثال:\n"
-            '<code>&lt;a href="https://t.me/YourChannel"&gt;مشاهده کانال&lt;/a&gt;</code>\n\n'
-            "برای حذف تبلیغ، دستور /remove_ad را بفرست. برای انصراف /cancel را بزن.\n\n"
-            + ("📝 <b>متن فعلی:</b>\n" + current_text if current_text else "ℹ️ هنوز تبلیغی ثبت نشده است.")
+            "✏️ <b>ویرایش تبلیغ انتهای لیست قیمت</b>\\n\\n"
+            "تبلیغ را دقیقاً در دو خط بفرست:\\n"
+            "<code>(متن معرفی کانال یا تبلیغ)</code>\\n"
+            "<code>(https://t.me/YourChannel)</code>\\n\\n"
+            "خط اول متن تبلیغ و خط دوم لینک کانال است؛ لینک در پیام قیمت قابل کلیک می‌شود.\\n"
+            "برای حذف تبلیغ /remove_ad و برای انصراف /cancel را بفرست.\\n\\n"
+            + (
+                "📝 <b>تبلیغ فعلی:</b>\\n" + escape(current_text)
+                + ("\\n" + escape(current_link) if current_link else "")
+                if current_text else "ℹ️ هنوز تبلیغی ثبت نشده است."
+            )
         )
         bot.reply_to(message, prompt, parse_mode="HTML", reply_markup=reply_cancel_panel())
 
