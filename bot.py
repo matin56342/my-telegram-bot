@@ -9,7 +9,6 @@ import random
 import string
 import threading
 from html import escape
-from types import SimpleNamespace
 from pymongo import MongoClient
 from bson.objectid import ObjectId
 
@@ -24,7 +23,6 @@ if not MONGO_URI:
     raise RuntimeError("متغیر MONGO_URI تنظیم نشده است.")
 
 CHANNEL_USERNAME = "@testhon_arz"
-REQUIRED_CHANNELS = ("@testhon_arz", "@testhonNFT")
 AUTO_POST_CHANNEL = "@testhon_arz"
 
 ADMIN_USER_ID = 8204160976
@@ -94,34 +92,26 @@ def is_crypto_ad_query(base=None):
 
 
 def is_user_member(user_id):
-    """کاربر باید عضو هر دو کانال اجباری باشد."""
-    allowed_statuses = ("member", "administrator", "creator")
-    for channel in REQUIRED_CHANNELS:
-        try:
-            member = bot.get_chat_member(channel, user_id)
-            if member.status not in allowed_statuses:
-                return False
-        except Exception as e:
-            # اگر ربات در هر دو کانال دسترسی بررسی عضویت نداشته باشد، عضویت تأیید نمی‌شود.
-            print(f"⚠️ بررسی عضویت در {channel} ناموفق بود: {e}")
-            return False
-    return True
+    try:
+        member = bot.get_chat_member(CHANNEL_USERNAME, user_id)
+        return member.status in ['member', 'administrator', 'creator']
+    except Exception:
+        return False
 
 
 def send_join_warning(chat_id):
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    for channel in REQUIRED_CHANNELS:
-        markup.add(types.InlineKeyboardButton(
-            f"📢 عضویت در {channel}",
-            url=f"https://t.me/{channel.lstrip('@')}"
-        ))
+    markup = types.InlineKeyboardMarkup()
     markup.add(types.InlineKeyboardButton(
-        "✅ عضو شدم؛ بررسی عضویت",
+        "📢 عضویت در کانال",
+        url=f"https://t.me/{CHANNEL_USERNAME.lstrip('@')}"
+    ))
+    markup.add(types.InlineKeyboardButton(
+        "✅ عضو شدم",
         callback_data="check_join"
     ))
     bot.send_message(
         chat_id,
-        "⚠️ برای استفاده از ربات، ابتدا در هر دو کانال زیر عضو شوید:",
+        "⚠️ برای استفاده از ربات، ابتدا در کانال زیر عضو شوید.",
         reply_markup=markup
     )
 
@@ -433,65 +423,58 @@ def auto_post_prices():
 # کیبوردها
 # =====================================================
 
-_MENU_CALLBACK_TEXT = {}
-
-
-def _inline_text_panel(rows):
-    """ساخت دکمه‌های شیشه‌ای زیر پیام با شناسه کوتاه callback."""
-    markup = types.InlineKeyboardMarkup(row_width=2)
-    for row in rows:
-        buttons = []
-        for label in row:
-            callback_key = str(len(_MENU_CALLBACK_TEXT))
-            _MENU_CALLBACK_TEXT[callback_key] = label
-            buttons.append(types.InlineKeyboardButton(
-                label, callback_data="menu:" + callback_key
-            ))
-        markup.row(*buttons)
+def reply_main_panel(user_id):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup.add(
+        "💰 قیمت لحظه‌ای", "🔄 به‌روزرسانی",
+        "👤 حساب کاربری من", "🏪 فروشگاه تستون",
+        "🎁 جایزه", "📊 Market Index",
+        "📜 قوانین", "📖 راهنما",
+        "📞 پشتیبانی", "📢 تبلیغات"
+    )
+    markup.row("🔥💱 تبدیل لحظه‌ای به تومان 💱🔥")
+    if str(user_id) == str(ADMIN_USER_ID):
+        markup.add("📣 ارسال پیام همگانی", "📊 آمار کاربران")
     return markup
 
 
-def reply_main_panel(user_id):
-    rows = [
-        ["💰 قیمت لحظه‌ای", "🔄 به‌روزرسانی"],
-        ["👤 حساب کاربری من", "🏪 فروشگاه تستون"],
-        ["🎁 جایزه", "📊 Market Index"],
-        ["📜 قوانین", "📖 راهنما"],
-        ["📞 پشتیبانی", "📢 تبلیغات"],
-        ["🔥💱 تبدیل لحظه‌ای به تومان 💱🔥"]
-    ]
-    if str(user_id) == str(ADMIN_USER_ID):
-        rows.append(["📣 ارسال پیام همگانی", "📊 آمار کاربران"])
-    return _inline_text_panel(rows)
-
-
 def reply_shop_panel():
-    return _inline_text_panel([
-        ["🪙 فروشگاه ارز", "🎁 فروشگاه NFT"],
-        ["🔙 برگشت به منو"]
-    ])
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup.add(
+        "🪙 فروشگاه ارز",
+        "🎁 فروشگاه NFT",
+        "🔙 برگشت به منو"
+    )
+    return markup
 
 
 def reply_currency_shop_panel():
-    return _inline_text_panel([
-        ["💰 فروش ارز", "🛒 خرید ارز"],
-        ["📋 لیست آگهی‌های ارز", "📂 آگهی‌های ارز من"],
-        ["⭐ خرید اشتراک پین (20 استارز)"],
-        ["🔙 برگشت به فروشگاه"]
-    ])
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup.add(
+        "💰 فروش ارز", "🛒 خرید ارز",
+        "📋 لیست آگهی‌های ارز", "📂 آگهی‌های ارز من",
+        "⭐ خرید اشتراک پین (20 استارز)",
+        "🔙 برگشت به فروشگاه"
+    )
+    return markup
 
 
 def reply_nft_shop_panel():
-    return _inline_text_panel([
-        ["➕ فروش NFT"],
-        ["🖼 لیست آگهی‌های NFT", "📂 آگهی‌های NFT من"],
-        ["⭐ خرید اشتراک پین (20 استارز)"],
-        ["🔙 برگشت به فروشگاه"]
-    ])
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup.add(
+        "➕ فروش NFT",
+        "🖼 لیست آگهی‌های NFT",
+        "📂 آگهی‌های NFT من",
+        "⭐ خرید اشتراک پین (20 استارز)",
+        "🔙 برگشت به فروشگاه"
+    )
+    return markup
 
 
 def reply_cancel_panel():
-    return _inline_text_panel([["🔙 انصراف و بازگشت"]])
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    markup.add("🔙 انصراف و بازگشت")
+    return markup
 
 
 def inline_convert_panel():
@@ -626,25 +609,6 @@ def callback(call):
     global last_fetch_time, last_toman_time
     user_id = call.from_user.id
     user_id_str = str(user_id)
-
-    if call.data.startswith("menu:"):
-        callback_key = call.data.split(":", 1)[1]
-        selected_text = _MENU_CALLBACK_TEXT.get(callback_key)
-        if selected_text is None:
-            bot.answer_callback_query(call.id, "این دکمه منقضی شده؛ منو را دوباره باز کنید.")
-            return
-        try:
-            bot.answer_callback_query(call.id)
-        except Exception:
-            pass
-        synthetic_message = SimpleNamespace(
-            from_user=call.from_user,
-            chat=call.message.chat,
-            message_id=call.message.message_id,
-            text=selected_text
-        )
-        fallback(synthetic_message)
-        return
 
     if call.data == "check_join":
         if is_user_member(user_id):
@@ -1319,19 +1283,6 @@ def fallback(message):
 
 if __name__ == '__main__':
     keep_alive()
-    try:
-        bot.set_my_commands([
-            types.BotCommand("start", "🚀 شروع / راه‌اندازی ربات"),
-            types.BotCommand("menu", "📋 نمایش منوی اصلی")
-        ])
-        # نمایش فهرست فرمان‌ها از دکمه منوی تلگرام؛ در کلاینت‌های پشتیبانی‌شده.
-        try:
-            bot.set_chat_menu_button(menu_button=types.MenuButtonCommands())
-        except Exception as menu_error:
-            print(f"⚠️ تنظیم دکمه منوی فرمان‌ها انجام نشد: {menu_error}")
-    except Exception as command_error:
-        print(f"⚠️ ثبت فرمان‌های ربات انجام نشد: {command_error}")
-
     threading.Thread(target=auto_post_prices, daemon=True).start()
     print("✅ ربات با موفقیت روشن شد...")
-    bot.infinity_polling(skip_pending=True)
+    bot.infinity_polling()
