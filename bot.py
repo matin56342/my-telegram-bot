@@ -22,7 +22,7 @@ MONGO_URI = os.environ.get("MONGO_URI")
 if not MONGO_URI:
     raise RuntimeError("متغیر MONGO_URI تنظیم نشده است.")
 
-REQUIRED_CHANNELS = ("@testhon_arz", "@testhonNFT")
+REQUIRED_CHANNELS = ("@testhon_arz",)
 
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "Spider_ff1"
@@ -114,17 +114,13 @@ def send_join_warning(chat_id):
             url="https://t.me/testhon_arz"
         ),
         colored_button(
-            "📢 عضویت در کانال تستون NFT",
-            url="https://t.me/testhonNFT"
-        ),
-        colored_button(
             "✅ عضو شدم",
             callback_data="check_join"
         )
     )
     bot.send_message(
         chat_id,
-        "⚠️ برای استفاده از ربات، ابتدا در هر دو کانال زیر عضو شوید و سپس «عضو شدم» را بزنید.",
+        "⚠️ برای استفاده از ربات، ابتدا در کانال تستون ارز عضو شوید و سپس «عضو شدم» را بزنید.",
         reply_markup=markup
     )
 
@@ -409,6 +405,7 @@ def reply_main_panel(user_id):
         ["🎁 جایزه", "📊 Market Index"],
         ["📜 قوانین", "📖 راهنما"],
         ["📞 پشتیبانی"],
+        ["📢 تبلیغات"],
         ["🔥💱 تبدیل لحظه‌ای به تومان 💱🔥"]
     ]
     if str(user_id) == str(ADMIN_USER_ID):
@@ -1211,6 +1208,13 @@ def fallback(message):
             message,
             f"📞 <b>ارتباط با پشتیبانی</b>\n\nبرای ارتباط با پشتیبانی لطفاً با آیدی زیر ارتباط برقرار کنید:\n\n👤 @{ADMIN_USERNAME}",
             parse_mode="HTML",
+            reply_markup=reply_main_panel(user_id)
+        )
+
+    elif text == "📢 تبلیغات":
+        bot.reply_to(
+            message,
+            "برای اسپانسری مجموعه با آیدی زیر ارتباط برقرار کنید .\n@SPIDER_FF1",
             reply_markup=reply_main_panel(user_id)
         )
 
