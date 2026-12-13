@@ -58,7 +58,8 @@ try:
     db = client['testhon_bot']
     users_col = db['users']
     shop_col = db['ads']
-    price_ad_col = db['settings']  # تنظیمات پیام قیمت و تبلیغ انتهای لیست
+    price_ad_col = db['settings']  # تنظیمات تبلیغات
+    sponsor_col = db['sponsors']  # درخواست‌ها و اسپانسرهای کانال ارز
     print("✅ اتصال به دیتابیس با موفقیت انجام شد.")
 except Exception as e:
     raise RuntimeError(f"خطا در اتصال به دیتابیس: {e}")
@@ -71,6 +72,8 @@ last_toman_time = 0
 last_toman_source = ""
 user_states = {}
 pending_price_ad_text = {}
+SPONSOR_PRICE_STARS = 10
+SPONSOR_DURATION_SECONDS = 3 * 24 * 60 * 60
 
 
 # =====================================================
@@ -281,6 +284,50 @@ def get_toman_price(force_refresh=False):
     return 0
 
 
+def active_sponsors():
+    now = datetime.now()
+    sponsor_col.update_many(
+        {"status": "approved", "expires_at": {"$lte": now}},
+        {"$set": {"status": "expired"}}
+    )
+    return list(sponsor_col.find({"status": "approved", "expires_at": {"$gt": now}}))
+
+
+def choose_sponsor():
+    sponsors = active_sponsors()
+    if not sponsors:
+        return None
+    last_id_doc = price_ad_col.find_one({"_id": "last_sponsor_rotation"}) or {}
+    last_id = last_id_doc.get("sponsor_id")
+    choices = [item for item in sponsors if str(item.get("_id")) != str(last_id)]
+    if not choices:
+        choices = sponsors
+    chosen = random.choice(choices)
+    price_ad_col.update_one(
+        {"_id": "last_sponsor_rotation"},
+        {"$set": {"sponsor_id": str(chosen["_id"])}}, upsert=True
+    )
+    return chosen
+
+
+def send_sponsor_review_to_admin(sponsor):
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    sid = str(sponsor["_id"])
+    markup.add(
+        colored_button("✅ تأیید اسپانسر", callback_data=f"sponsor_approve_{sid}"),
+        colored_button("❌ رد اسپانسر", callback_data=f"sponsor_reject_{sid}")
+    )
+    bot.send_message(
+        ADMIN_USER_ID,
+        "📥 <b>درخواست اسپانسری جدید</b>\n\n"
+        f"👤 کاربر: <code>{safe_text(sponsor.get('user_id'))}</code>\n"
+        f"📝 متن تبلیغ: <b>{safe_text(sponsor.get('text'))}</b>\n"
+        f"🔗 لینک: {safe_text(sponsor.get('link'))}\n"
+        "💳 پرداخت: ۱۰ استارز | مدت پس از تأیید: ۳ روز",
+        parse_mode="HTML", reply_markup=markup, disable_web_page_preview=True
+    )
+
+
 # =====================================================
 # ساخت پیام قیمت لحظه‌ای
 # =====================================================
@@ -357,21 +404,28 @@ def build_price_message():
             f"<b>ورود به ربات</b></a>"
         )
 
-    # تبلیغ انتهای پیام؛ متن و لینک در دو بخش مرتب و با فاصله نمایش داده می‌شوند.
+    # نمایش یک اسپانسر فعال در هر پیام قیمت؛ ترتیب متن و لینک ثابت و خواناست.
     try:
-        price_ad = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
-        ad_text = (price_ad.get("text") or "").strip()
-        ad_link = (price_ad.get("link") or "").strip()
-        if ad_text:
-            # پاک‌سازی فاصله‌های اضافی ابتدا/انتهای خطوط و جلوگیری از تفسیر HTML.
-            clean_lines = [line.rstrip() for line in ad_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
-            clean_text = "\n".join(clean_lines).strip()
-            message += "\n\n\n" + escape(clean_text)
-            if ad_link:
-                safe_link = escape(ad_link, quote=True)
-                message += f"\n\n<a href=\"{safe_link}\">{escape(ad_link)}</a>"
+        sponsor = choose_sponsor()
+        if sponsor:
+            sponsor_text = (sponsor.get("text") or "").strip()
+            sponsor_link = (sponsor.get("link") or "").strip()
+            message += "\n\n<b>اسپانسر 🔻🔻🔻🔻🔻</b>\n\n"
+            message += f"<b>{escape(sponsor_text)}</b>"
+            if sponsor_link:
+                message += f"\n\n<b><a href=\"{escape(sponsor_link, quote=True)}\">{escape(sponsor_link)}</a></b>"
+        else:
+            # تبلیغ قدیمی مدیریت تا وقتی اسپانسر پرداختی فعال نشده، حفظ می‌شود.
+            legacy = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
+            old_text = (legacy.get("text") or "").strip()
+            old_link = (legacy.get("link") or "").strip()
+            if old_text:
+                message += "\n\n<b>اسپانسر 🔻🔻🔻🔻🔻</b>\n\n"
+                message += f"<b>{escape(old_text)}</b>"
+                if old_link:
+                    message += f"\n\n<b><a href=\"{escape(old_link, quote=True)}\">{escape(old_link)}</a></b>"
     except Exception as ad_error:
-        print(f"⚠️ خطا در خواندن تبلیغ انتهای لیست: {ad_error}")
+        print(f"⚠️ خطا در خواندن اسپانسرها: {ad_error}")
 
     return message
 
@@ -513,7 +567,7 @@ def reply_main_panel(user_id):
     ]
     if str(user_id) == str(ADMIN_USER_ID):
         rows.append(["📣 ارسال پیام همگانی", "📊 آمار کاربران"])
-        rows.append(["✏️ تبلیغ انتهای لیست قیمت"])
+        rows.append(["✏️ تبلیغ انتهای لیست قیمت", "📥 صندوق اسپانسرها"])
     return _inline_text_panel(rows)
 
 
@@ -580,6 +634,28 @@ def checkout(pre_checkout_query):
 @bot.message_handler(content_types=['successful_payment'])
 def got_payment(message):
     user_id_str = str(message.from_user.id)
+    payment = message.successful_payment
+    payload = payment.invoice_payload or ""
+    if payload.startswith("sponsor_channel:"):
+        try:
+            paid_amount = int(payment.total_amount)
+            if payment.currency != "XTR" or paid_amount != SPONSOR_PRICE_STARS:
+                bot.reply_to(message, "❌ اطلاعات پرداخت اسپانسری معتبر نیست. با مدیریت تماس بگیرید.")
+                return
+            sponsor_col.insert_one({
+                "user_id": user_id_str,
+                "username": message.from_user.username or "ندارد",
+                "status": "awaiting_text",
+                "paid_stars": paid_amount,
+                "telegram_charge_id": payment.telegram_payment_charge_id,
+                "created_at": datetime.now()
+            })
+            user_states[message.from_user.id] = "sponsor_text"
+            bot.reply_to(message, "✅ پرداخت ۱۰ استارز ثبت شد.\n\nحالا متن تبلیغ را در یک پیام بفرست؛ متن چندخطی هم پذیرفته می‌شود.", reply_markup=reply_cancel_panel())
+        except Exception as payment_error:
+            print(f"Sponsor payment handling error: {payment_error}")
+            bot.reply_to(message, "پرداخت دریافت شد، اما ثبت درخواست با خطا روبه‌رو شد. لطفاً با مدیریت تماس بگیرید.")
+        return
     expiry = time.time() + (30 * 24 * 60 * 60)
     users_col.update_one(
         {"user_id": user_id_str},
@@ -689,6 +765,7 @@ def callback(call):
             "📣 ارسال پیام همگانی",
             "📊 آمار کاربران",
             "✏️ تبلیغ انتهای لیست قیمت",
+            "📥 صندوق اسپانسرها",
         }
         if selected_text in admin_only_buttons and str(user_id) != str(ADMIN_USER_ID):
             bot.answer_callback_query(call.id, "⛔ این گزینه فقط برای مدیریت کانال فعال است.", show_alert=True)
@@ -756,6 +833,62 @@ def callback(call):
                 "📋 منوی اصلی:",
                 reply_markup=reply_main_panel(user_id)
             )
+
+        elif call.data == "promo_channel":
+            bot.answer_callback_query(call.id)
+            bot.send_invoice(
+                call.message.chat.id,
+                title="اسپانسری کانال ارز",
+                description="نمایش تبلیغ در انتهای لیست قیمت کانال ارز به مدت ۳ روز پس از تأیید مدیریت.",
+                invoice_payload=f"sponsor_channel:{user_id}:{int(time.time())}",
+                provider_token="", currency="XTR",
+                prices=[types.LabeledPrice(label="اسپانسری ۳ روزه", amount=SPONSOR_PRICE_STARS)]
+            )
+
+        elif call.data == "promo_main":
+            bot.answer_callback_query(call.id)
+            bot.send_message(call.message.chat.id, "جهت هماهنگی اسپانسری ربات به آیدی زیر پیام دهید:\n\n<b>@spider_ff1</b>", parse_mode="HTML")
+
+        elif call.data.startswith("sponsor_approve_") or call.data.startswith("sponsor_reject_"):
+            if str(user_id) != str(ADMIN_USER_ID):
+                bot.answer_callback_query(call.id, "فقط مدیریت دسترسی دارد.", show_alert=True)
+                return
+            approve = call.data.startswith("sponsor_approve_")
+            sponsor_id = call.data.split("sponsor_approve_", 1)[1] if approve else call.data.split("sponsor_reject_", 1)[1]
+            try:
+                sponsor = sponsor_col.find_one({"_id": ObjectId(sponsor_id), "status": "pending"})
+            except Exception:
+                sponsor = None
+            if not sponsor:
+                bot.answer_callback_query(call.id, "درخواست پیدا نشد یا قبلاً بررسی شده است.", show_alert=True)
+                return
+            if approve:
+                now = datetime.now()
+                sponsor_col.update_one({"_id": ObjectId(sponsor_id)}, {"$set": {"status": "approved", "approved_at": now, "expires_at": datetime.fromtimestamp(time.time() + SPONSOR_DURATION_SECONDS)}})
+                result = "تأیید شد؛ تا ۳ روز در چرخش تبلیغات قرار گرفت."
+                user_note = "تبلیغ اسپانسری شما تأیید شد و به مدت ۳ روز در چرخش لیست قیمت قرار گرفت."
+            else:
+                sponsor_col.update_one({"_id": ObjectId(sponsor_id)}, {"$set": {"status": "rejected", "rejected_at": datetime.now()}})
+                result = "رد شد."
+                user_note = "درخواست اسپانسری شما توسط مدیریت تأیید نشد. برای پیگیری با @spider_ff1 تماس بگیرید."
+            bot.edit_message_text(result, chat_id=call.message.chat.id, message_id=call.message.message_id)
+            try:
+                bot.send_message(int(sponsor["user_id"]), user_note)
+            except Exception:
+                pass
+            bot.answer_callback_query(call.id, "انجام شد.")
+
+        elif call.data == "promo_inbox":
+            if str(user_id) != str(ADMIN_USER_ID):
+                bot.answer_callback_query(call.id, "فقط مدیریت دسترسی دارد.", show_alert=True)
+                return
+            pending = list(sponsor_col.find({"status": "pending"}).sort("created_at", 1).limit(20))
+            bot.answer_callback_query(call.id)
+            if not pending:
+                bot.send_message(call.message.chat.id, "📥 صندوق اسپانسرها خالی است.")
+            else:
+                for item in pending:
+                    send_sponsor_review_to_admin(item)
 
         elif call.data.startswith("conv_"):
             coin_id = call.data.split("_", 1)[1]
@@ -1053,6 +1186,38 @@ def fallback(message):
             except (ValueError, KeyError):
                 bot.reply_to(message, "❌ لطفاً یک عدد معتبر و مثبت وارد کنید.", reply_markup=reply_main_panel(user_id))
             user_states.pop(user_id, None)
+            return
+
+    # ثبت درخواست اسپانسری کاربران پس از پرداخت موفق ۱۰ استارز
+    if user_states.get(user_id) in ("sponsor_text", "sponsor_link"):
+        state = user_states.get(user_id)
+        value = (message.text or "").strip()
+        if state == "sponsor_text":
+            if not value or len(value) > 2500:
+                bot.reply_to(message, "متن تبلیغ باید بین ۱ تا ۲۵۰۰ نویسه باشد. دوباره بفرست.", reply_markup=reply_cancel_panel())
+                return
+            sponsor_col.update_one(
+                {"user_id": user_id_str, "status": "awaiting_text"},
+                {"$set": {"text": value, "status": "awaiting_link"}}
+            )
+            user_states[user_id] = "sponsor_link"
+            bot.reply_to(message, "متن دریافت شد. حالا لینک کانال را در یک پیام جداگانه بفرست (با https://t.me/...).", reply_markup=reply_cancel_panel())
+            return
+        if state == "sponsor_link":
+            link = value.strip("<>")
+            parsed = urlparse(link)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc or any(ch.isspace() for ch in link):
+                bot.reply_to(message, "لینک معتبر نیست؛ لینک کامل کانال را با https:// بفرست.", reply_markup=reply_cancel_panel())
+                return
+            sponsor_col.update_one(
+                {"user_id": user_id_str, "status": "awaiting_link"},
+                {"$set": {"link": link, "status": "pending", "submitted_at": datetime.now()}}
+            )
+            sponsor = sponsor_col.find_one({"user_id": user_id_str, "status": "pending"}, sort=[("created_at", -1)])
+            if sponsor:
+                send_sponsor_review_to_admin(sponsor)
+            user_states.pop(user_id, None)
+            bot.reply_to(message, "✅ درخواست اسپانسری برای مدیریت ارسال شد. پس از بررسی نتیجه به شما اطلاع داده می‌شود.", reply_markup=reply_main_panel(user_id))
             return
 
     # ثبت تبلیغ انتهای لیست در دو مرحله؛ فقط مدیر کانال دسترسی دارد.
@@ -1404,18 +1569,25 @@ def fallback(message):
         )
 
     elif text == "📢 تبلیغات":
-        bot.reply_to(
-            message,
-            "📢 <b>تبلیغات</b>\n\nبرای تبلیغات در مجموعه تستون به آیدی زیر پیام دهید:\n\n👤 @spider_ff1",
-            parse_mode="HTML",
-            reply_markup=reply_main_panel(user_id)
+        promo_markup = types.InlineKeyboardMarkup(row_width=1)
+        promo_markup.add(
+            colored_button("⭐ اسپانسری کانال ارز (۱۰ استارز / ۳ روز)", callback_data="promo_channel"),
+            colored_button("📣 اسپانسری ربات اصلی", callback_data="promo_main")
         )
+        bot.reply_to(message, "📢 <b>بخش اسپانسری تستون</b>\n\nیکی از گزینه‌های زیر را انتخاب کنید:", parse_mode="HTML", reply_markup=promo_markup)
 
     # ----------------- بخش مدیریت -----------------
 
     elif text == "📊 آمار کاربران" and str(user_id) == str(ADMIN_USER_ID):
-        total_users = users_col.count_documents({})
-        total_invites = sum(u.get("invites", 0) for u in users_col.find({}))
+        eligible_users = []
+        for registered_user in users_col.find({}, {"user_id": 1, "invites": 1}):
+            try:
+                if is_user_member(int(registered_user.get("user_id"))):
+                    eligible_users.append(registered_user)
+            except Exception:
+                continue
+        total_users = len(eligible_users)
+        total_invites = sum(u.get("invites", 0) for u in eligible_users)
         total_tokens = db['tokens'].count_documents({})
         stats_text = (
             f"📊 <b>آمار کاربران ربات</b>\n\n"
@@ -1433,6 +1605,15 @@ def fallback(message):
             parse_mode="HTML",
             reply_markup=reply_cancel_panel()
         )
+
+    elif text == "📥 صندوق اسپانسرها" and str(user_id) == str(ADMIN_USER_ID):
+        pending_sponsors = list(sponsor_col.find({"status": "pending"}).sort("created_at", 1).limit(20))
+        if not pending_sponsors:
+            bot.reply_to(message, "📥 صندوق اسپانسرها خالی است.", reply_markup=reply_main_panel(user_id))
+        else:
+            bot.reply_to(message, f"📥 تعداد درخواست‌های در انتظار: {len(pending_sponsors)}", reply_markup=reply_main_panel(user_id))
+            for sponsor_item in pending_sponsors:
+                send_sponsor_review_to_admin(sponsor_item)
 
     elif text == "✏️ تبلیغ انتهای لیست قیمت" and str(user_id) == str(ADMIN_USER_ID):
         user_states[user_id] = 'waiting_for_price_ad_text'
