@@ -8,7 +8,9 @@ from datetime import datetime
 import random
 import string
 import threading
+import inspect
 from html import escape
+from types import SimpleNamespace
 from pymongo import MongoClient
 from bson.objectid import ObjectId
 
@@ -22,7 +24,7 @@ MONGO_URI = os.environ.get("MONGO_URI")
 if not MONGO_URI:
     raise RuntimeError("متغیر MONGO_URI تنظیم نشده است.")
 
-CHANNEL_USERNAME = "@testhon_arz"
+REQUIRED_CHANNELS = ("@testhon_arz", "@testhonNFT")
 AUTO_POST_CHANNEL = "@testhon_arz"
 
 ADMIN_USER_ID = 8204160976
@@ -55,6 +57,7 @@ try:
     db = client['testhon_bot']
     users_col = db['users']
     shop_col = db['ads']
+    price_ad_col = db['settings']  # تنظیمات پیام قیمت و تبلیغ انتهای لیست
     print("✅ اتصال به دیتابیس با موفقیت انجام شد.")
 except Exception as e:
     raise RuntimeError(f"خطا در اتصال به دیتابیس: {e}")
@@ -92,26 +95,40 @@ def is_crypto_ad_query(base=None):
 
 
 def is_user_member(user_id):
-    try:
-        member = bot.get_chat_member(CHANNEL_USERNAME, user_id)
-        return member.status in ['member', 'administrator', 'creator']
-    except Exception:
-        return False
+    """برای باز شدن ربات، عضویت کاربر در هر دو کانال الزامی است."""
+    allowed_statuses = ("member", "administrator", "creator")
+
+    for channel_username in REQUIRED_CHANNELS:
+        try:
+            member = bot.get_chat_member(channel_username, user_id)
+            if member.status not in allowed_statuses:
+                return False
+        except Exception as e:
+            print(f"⚠️ خطا در بررسی عضویت {channel_username}: {e}")
+            return False
+
+    return True
 
 
 def send_join_warning(chat_id):
-    markup = types.InlineKeyboardMarkup()
-    markup.add(types.InlineKeyboardButton(
-        "📢 عضویت در کانال",
-        url=f"https://t.me/{CHANNEL_USERNAME.lstrip('@')}"
-    ))
-    markup.add(types.InlineKeyboardButton(
-        "✅ عضو شدم",
-        callback_data="check_join"
-    ))
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(
+        colored_button(
+            "📢 عضویت در کانال تستون ارز",
+            url="https://t.me/testhon_arz"
+        ),
+        colored_button(
+            "📢 عضویت در کانال تستون NFT",
+            url="https://t.me/testhonNFT"
+        ),
+        colored_button(
+            "✅ عضو شدم",
+            callback_data="check_join"
+        )
+    )
     bot.send_message(
         chat_id,
-        "⚠️ برای استفاده از ربات، ابتدا در کانال زیر عضو شوید.",
+        "⚠️ برای استفاده از ربات، ابتدا در هر دو کانال زیر عضو شوید و سپس «عضو شدم» را بزنید.",
         reply_markup=markup
     )
 
@@ -337,6 +354,16 @@ def build_price_message():
             f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'>"
             f"<b>ورود به ربات</b></a>"
         )
+
+    # تبلیغ اختیاری که مدیر از پنل تنظیم می‌کند؛ متن قیمت‌ها دست‌نخورده می‌ماند.
+    try:
+        price_ad = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
+        ad_text = price_ad.get("text", "").strip()
+        if ad_text:
+            message += "\n\n➖➖➖➖➖➖➖➖\n📢 <b>تبلیغات</b>\n" + ad_text
+    except Exception as ad_error:
+        print(f"⚠️ خطا در خواندن تبلیغ انتهای لیست: {ad_error}")
+
     return message
 
 
@@ -423,72 +450,114 @@ def auto_post_prices():
 # کیبوردها
 # =====================================================
 
-def reply_main_panel(user_id):
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    markup.add(
-        "💰 قیمت لحظه‌ای", "🔄 به‌روزرسانی",
-        "👤 حساب کاربری من", "🏪 فروشگاه تستون",
-        "🎁 جایزه", "📊 Market Index",
-        "📜 قوانین", "📖 راهنما",
-        "📞 پشتیبانی", "📢 تبلیغات"
-    )
-    markup.row("🔥💱 تبدیل لحظه‌ای به تومان 💱🔥")
-    if str(user_id) == str(ADMIN_USER_ID):
-        markup.add("📣 ارسال پیام همگانی", "📊 آمار کاربران")
+def colored_button(text, *args, **kwargs):
+    """
+    دکمه شیشه‌ای با رنگ‌های جدید تلگرام، در صورت پشتیبانی نسخه کتابخانه.
+    اگر نسخه pyTelegramBotAPI یا Bot API قدیمی باشد، دکمه معمولی ساخته می‌شود.
+    """
+    label = str(text)
+    style = None
+
+    if any(word in label for word in ("تأیید", "عضو شدم", "ارتباط با فروشنده")):
+        style = "success"
+    elif any(word in label for word in ("رد", "حذف", "برداشتن", "انصراف")):
+        style = "danger"
+    elif any(word in label for word in ("قیمت", "به‌روزرسانی", "فروشگاه", "خرید", "فروش")):
+        style = "primary"
+
+    try:
+        parameters = inspect.signature(types.InlineKeyboardButton.__init__).parameters
+        supports_style = "style" in parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+        )
+    except (TypeError, ValueError):
+        supports_style = False
+
+    if style and supports_style and "style" not in kwargs:
+        kwargs["style"] = style
+
+    try:
+        return types.InlineKeyboardButton(text, *args, **kwargs)
+    except TypeError:
+        # سازگاری با نسخه‌های قدیمی کتابخانه
+        kwargs.pop("style", None)
+        return types.InlineKeyboardButton(text, *args, **kwargs)
+
+
+_MENU_CALLBACK_TEXT = {}
+
+
+def _inline_text_panel(rows):
+    """ساخت دکمه‌های شیشه‌ای زیر پیام با شناسه کوتاه callback."""
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    for row in rows:
+        buttons = []
+        for label in row:
+            callback_key = str(len(_MENU_CALLBACK_TEXT))
+            _MENU_CALLBACK_TEXT[callback_key] = label
+            buttons.append(colored_button(
+                label, callback_data="menu:" + callback_key
+            ))
+        markup.row(*buttons)
     return markup
+
+
+def reply_main_panel(user_id):
+    rows = [
+        ["💰 قیمت لحظه‌ای", "🔄 به‌روزرسانی"],
+        ["👤 حساب کاربری من", "🏪 فروشگاه تستون"],
+        ["🎁 جایزه", "📊 Market Index"],
+        ["📜 قوانین", "📖 راهنما"],
+        ["📞 پشتیبانی", "📢 تبلیغات"],
+        ["🔥💱 تبدیل لحظه‌ای به تومان 💱🔥"]
+    ]
+    if str(user_id) == str(ADMIN_USER_ID):
+        rows.append(["📣 ارسال پیام همگانی", "📊 آمار کاربران"])
+        rows.append(["✏️ تبلیغ انتهای لیست قیمت"])
+    return _inline_text_panel(rows)
 
 
 def reply_shop_panel():
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    markup.add(
-        "🪙 فروشگاه ارز",
-        "🎁 فروشگاه NFT",
-        "🔙 برگشت به منو"
-    )
-    return markup
+    return _inline_text_panel([
+        ["🪙 فروشگاه ارز", "🎁 فروشگاه NFT"],
+        ["🔙 برگشت به منو"]
+    ])
 
 
 def reply_currency_shop_panel():
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    markup.add(
-        "💰 فروش ارز", "🛒 خرید ارز",
-        "📋 لیست آگهی‌های ارز", "📂 آگهی‌های ارز من",
-        "⭐ خرید اشتراک پین (20 استارز)",
-        "🔙 برگشت به فروشگاه"
-    )
-    return markup
+    return _inline_text_panel([
+        ["💰 فروش ارز", "🛒 خرید ارز"],
+        ["📋 لیست آگهی‌های ارز", "📂 آگهی‌های ارز من"],
+        ["⭐ خرید اشتراک پین (20 استارز)"],
+        ["🔙 برگشت به فروشگاه"]
+    ])
 
 
 def reply_nft_shop_panel():
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    markup.add(
-        "➕ فروش NFT",
-        "🖼 لیست آگهی‌های NFT",
-        "📂 آگهی‌های NFT من",
-        "⭐ خرید اشتراک پین (20 استارز)",
-        "🔙 برگشت به فروشگاه"
-    )
-    return markup
+    return _inline_text_panel([
+        ["➕ فروش NFT"],
+        ["🖼 لیست آگهی‌های NFT", "📂 آگهی‌های NFT من"],
+        ["⭐ خرید اشتراک پین (20 استارز)"],
+        ["🔙 برگشت به فروشگاه"]
+    ])
 
 
 def reply_cancel_panel():
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    markup.add("🔙 انصراف و بازگشت")
-    return markup
+    return _inline_text_panel([["🔙 انصراف و بازگشت"]])
 
 
 def inline_convert_panel():
     markup = types.InlineKeyboardMarkup(row_width=2)
     for coin_id, info in COINS.items():
-        markup.add(types.InlineKeyboardButton(
+        markup.add(colored_button(
             f"{info['fa']} ({info['sym']})",
             callback_data=f"conv_{coin_id}"
         ))
-    markup.add(types.InlineKeyboardButton(
+    markup.add(colored_button(
         "دلار آمریکا (USD)",
         callback_data="conv_usd"
     ))
-    markup.add(types.InlineKeyboardButton(
+    markup.add(colored_button(
         "🔙 برگشت",
         callback_data="back_to_main_inline"
     ))
@@ -609,6 +678,25 @@ def callback(call):
     global last_fetch_time, last_toman_time
     user_id = call.from_user.id
     user_id_str = str(user_id)
+
+    if call.data.startswith("menu:"):
+        callback_key = call.data.split(":", 1)[1]
+        selected_text = _MENU_CALLBACK_TEXT.get(callback_key)
+        if selected_text is None:
+            bot.answer_callback_query(call.id, "این دکمه منقضی شده؛ منو را دوباره باز کنید.")
+            return
+        try:
+            bot.answer_callback_query(call.id)
+        except Exception:
+            pass
+        synthetic_message = SimpleNamespace(
+            from_user=call.from_user,
+            chat=call.message.chat,
+            message_id=call.message.message_id,
+            text=selected_text
+        )
+        fallback(synthetic_message)
+        return
 
     if call.data == "check_join":
         if is_user_member(user_id):
@@ -846,8 +934,8 @@ def fallback(message):
             )
             markup = types.InlineKeyboardMarkup()
             markup.add(
-                types.InlineKeyboardButton("✅ تأیید", callback_data=f"approve_ad_{ad_id}"),
-                types.InlineKeyboardButton("❌ رد", callback_data=f"reject_ad_{ad_id}")
+                colored_button("✅ تأیید", callback_data=f"approve_ad_{ad_id}"),
+                colored_button("❌ رد", callback_data=f"reject_ad_{ad_id}")
             )
             bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup)
             bot.reply_to(
@@ -897,8 +985,8 @@ def fallback(message):
             )
             markup = types.InlineKeyboardMarkup()
             markup.add(
-                types.InlineKeyboardButton("✅ تأیید NFT", callback_data=f"approve_nft_{ad_id}"),
-                types.InlineKeyboardButton("❌ رد NFT", callback_data=f"reject_nft_{ad_id}")
+                colored_button("✅ تأیید NFT", callback_data=f"approve_nft_{ad_id}"),
+                colored_button("❌ رد NFT", callback_data=f"reject_nft_{ad_id}")
             )
             bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup, disable_web_page_preview=False)
             bot.reply_to(message, "✅ آگهی NFT شما ثبت شد و پس از بررسی مدیریت منتشر می‌شود.", reply_markup=reply_nft_shop_panel())
@@ -957,6 +1045,46 @@ def fallback(message):
                 bot.reply_to(message, "❌ لطفاً یک عدد معتبر و مثبت وارد کنید.", reply_markup=reply_main_panel(user_id))
             user_states.pop(user_id, None)
             return
+
+    # حالت ثبت/ویرایش تبلیغ انتهای پیام لیست قیمت؛ فقط مدیر دسترسی دارد.
+    if user_states.get(user_id) == 'waiting_for_price_list_ad' and str(user_id) == str(ADMIN_USER_ID):
+        ad_text = (message.text or "").strip()
+        if ad_text == "/remove_ad":
+            try:
+                price_ad_col.delete_one({"_id": "price_list_ad"})
+                bot.reply_to(message, "✅ تبلیغ انتهای لیست حذف شد. از ارسال بعدی، بخش تبلیغات نمایش داده نمی‌شود.", reply_markup=reply_main_panel(user_id))
+            except Exception as ad_error:
+                print(f"❌ خطا در حذف تبلیغ انتهای لیست: {ad_error}")
+                bot.reply_to(message, "❌ حذف تبلیغ انجام نشد. دوباره تلاش کن.", reply_markup=reply_main_panel(user_id))
+            user_states.pop(user_id, None)
+            return
+        if len(ad_text) > 2500:
+            bot.reply_to(
+                message,
+                "❌ متن تبلیغ خیلی طولانی است. لطفاً حداکثر ۲۵۰۰ کاراکتر ارسال کنید.",
+                reply_markup=reply_cancel_panel()
+            )
+            return
+        try:
+            if ad_text:
+                price_ad_col.update_one(
+                    {"_id": "price_list_ad"},
+                    {"$set": {"text": ad_text, "updated_at": datetime.now()}},
+                    upsert=True
+                )
+                result_text = (
+                    "✅ تبلیغ ذخیره شد و از ارسال بعدی، در انتهای پیام لیست قیمت نمایش داده می‌شود.\n\n"
+                    "برای لینک قابل کلیک می‌توانی از قالب HTML استفاده کنی؛ مثلاً:\n"
+                    '<code>&lt;a href="https://t.me/YourChannel"&gt;مشاهده کانال&lt;/a&gt;</code>'
+                )
+            else:
+                result_text = "❌ متن تبلیغ خالی است. برای حذف تبلیغ، دستور /remove_ad را ارسال کن."
+            bot.reply_to(message, result_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
+        except Exception as ad_error:
+            print(f"❌ خطا در ذخیره تبلیغ انتهای لیست: {ad_error}")
+            bot.reply_to(message, "❌ ذخیره تبلیغ انجام نشد. دوباره تلاش کن.", reply_markup=reply_main_panel(user_id))
+        user_states.pop(user_id, None)
+        return
 
     # حالت ارسال پیام همگانی مدیر
     if user_states.get(user_id) == 'waiting_for_broadcast' and str(user_id) == str(ADMIN_USER_ID):
@@ -1112,7 +1240,7 @@ def fallback(message):
                 )
                 markup = types.InlineKeyboardMarkup()
                 if ad.get("user_id") == user_id_str or str(user_id) == str(ADMIN_USER_ID):
-                    markup.add(types.InlineKeyboardButton(
+                    markup.add(colored_button(
                         "🗑 برداشتن آگهی",
                         callback_data=f"del_ad_{ad['_id']}"
                     ))
@@ -1146,9 +1274,9 @@ def fallback(message):
                 )
                 markup = types.InlineKeyboardMarkup()
                 if ad.get("user_id") == user_id_str or str(user_id) == str(ADMIN_USER_ID):
-                    markup.add(types.InlineKeyboardButton("🗑 حذف آگهی", callback_data=f"del_nft_{ad['_id']}"))
+                    markup.add(colored_button("🗑 حذف آگهی", callback_data=f"del_nft_{ad['_id']}"))
                 elif ad.get("status") == "approved":
-                    markup.add(types.InlineKeyboardButton("📩 ارتباط با فروشنده", callback_data=f"contact_nft_{ad['_id']}"))
+                    markup.add(colored_button("📩 ارتباط با فروشنده", callback_data=f"contact_nft_{ad['_id']}"))
                 bot.send_message(
                     message.chat.id, nft_text, parse_mode="HTML",
                     reply_markup=markup, disable_web_page_preview=False
@@ -1268,6 +1396,20 @@ def fallback(message):
             reply_markup=reply_cancel_panel()
         )
 
+    elif text == "✏️ تبلیغ انتهای لیست قیمت" and str(user_id) == str(ADMIN_USER_ID):
+        user_states[user_id] = 'waiting_for_price_list_ad'
+        current_ad = price_ad_col.find_one({"_id": "price_list_ad"}) or {}
+        current_text = current_ad.get("text", "")
+        prompt = (
+            "✏️ <b>ویرایش تبلیغ انتهای لیست قیمت</b>\n\n"
+            "متن تبلیغ را ارسال کن. این متن فقط در انتهای پیام قیمت‌ها اضافه می‌شود و به بخش قیمت ارزها دست نمی‌زند.\n\n"
+            "برای لینک قابل کلیک می‌توانی از HTML استفاده کنی؛ مثال:\n"
+            '<code>&lt;a href="https://t.me/YourChannel"&gt;مشاهده کانال&lt;/a&gt;</code>\n\n'
+            "برای حذف تبلیغ، دستور /remove_ad را بفرست. برای انصراف /cancel را بزن.\n\n"
+            + ("📝 <b>متن فعلی:</b>\n" + current_text if current_text else "ℹ️ هنوز تبلیغی ثبت نشده است.")
+        )
+        bot.reply_to(message, prompt, parse_mode="HTML", reply_markup=reply_cancel_panel())
+
     elif text == "🔙 برگشت به فروشگاه":
         user_states.pop(user_id, None)
         bot.reply_to(message, "🏪 انتخاب بخش فروشگاه:", reply_markup=reply_shop_panel())
@@ -1283,6 +1425,19 @@ def fallback(message):
 
 if __name__ == '__main__':
     keep_alive()
+    try:
+        bot.set_my_commands([
+            types.BotCommand("start", "🚀 شروع / راه‌اندازی ربات"),
+            types.BotCommand("menu", "📋 نمایش منوی اصلی")
+        ])
+        # نمایش فهرست فرمان‌ها از دکمه منوی تلگرام؛ در کلاینت‌های پشتیبانی‌شده.
+        try:
+            bot.set_chat_menu_button(menu_button=types.MenuButtonCommands())
+        except Exception as menu_error:
+            print(f"⚠️ تنظیم دکمه منوی فرمان‌ها انجام نشد: {menu_error}")
+    except Exception as command_error:
+        print(f"⚠️ ثبت فرمان‌های ربات انجام نشد: {command_error}")
+
     threading.Thread(target=auto_post_prices, daemon=True).start()
     print("✅ ربات با موفقیت روشن شد...")
-    bot.infinity_polling()
+    bot.infinity_polling(skip_pending=True)
