@@ -447,9 +447,15 @@ def finish_giveaway(gw, force=False):
         f"🏆 <b>لیست برندگان:</b>\n{winner_lines}\n\n"
         f"📩 <b>دریافت جایزه از برگزارکننده:</b> {organizer_contact}"
     )
+    # دکمه آمار در پست عمومی دیده می‌شود، اما محتوای آمار فقط به برگزارکننده ارسال می‌شود.
+    stats_kb = types.InlineKeyboardMarkup(row_width=1)
+    stats_kb.add(ui_button("📊 آمار کاربران قرعه‌کشی", f"stats_{gid}_0", "primary"))
     for destination in (gw.get("channels") or [gw.get("channel")]):
         try:
-            bot.send_message(destination, announcement, parse_mode="HTML", disable_web_page_preview=True)
+            bot.send_message(
+                destination, announcement, parse_mode="HTML",
+                reply_markup=stats_kb, disable_web_page_preview=True
+            )
         except Exception as exc:
             print("winner channel announcement:", destination, exc)
 
@@ -1265,6 +1271,77 @@ def callback_handler(call):
             result_text += f"\n\n👥 <b>لینک اختصاصی رفرال شما:</b>\n<code>{esc(personal_link)}</code>"
         bot.answer_callback_query(call.id, "انجام شد")
         bot.send_message(call.message.chat.id, result_text, parse_mode="HTML")
+        return
+
+    if data.startswith("stats_"):
+        # قالب callback: stats_<giveaway_id>_<page>
+        try:
+            _, gid, page_text = data.split("_", 2)
+            page = max(0, int(page_text))
+        except (ValueError, TypeError):
+            bot.answer_callback_query(call.id, "درخواست آمار نامعتبر است.", show_alert=True)
+            return
+
+        gw = get_giveaway(gid)
+        if not gw:
+            bot.answer_callback_query(call.id, "قرعه‌کشی پیدا نشد.", show_alert=True)
+            return
+        if str(gw.get("owner_id")) != str(uid):
+            bot.answer_callback_query(call.id, "این آمار فقط برای برگزارکننده قابل مشاهده است.", show_alert=True)
+            return
+        if gw.get("status") not in ("ended", "not_started", "cancelled"):
+            bot.answer_callback_query(call.id, "آمار نهایی پس از پایان قرعه‌کشی در دسترس است.", show_alert=True)
+            return
+
+        page_size = 12
+        total = participants_col.count_documents({"giveaway_id": gid})
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        page = min(page, total_pages - 1)
+        people = list(
+            participants_col.find({"giveaway_id": gid})
+            .sort([("referrals", -1), ("joined_at", 1)])
+            .skip(page * page_size).limit(page_size)
+        )
+        total_referrals = sum(int(x.get("referrals", 0) or 0) for x in participants_col.find({"giveaway_id": gid}, {"referrals": 1}))
+        lines = []
+        start_number = page * page_size
+        for index, person in enumerate(people, start_number + 1):
+            user_id = esc(person.get("user_id", "نامشخص"))
+            username = person.get("username")
+            username_text = f" | @{esc(username)}" if username else ""
+            name = esc(person.get("first_name", "کاربر"))
+            referrals = int(person.get("referrals", 0) or 0)
+            tickets = int(person.get("tickets", 1) or 1)
+            lines.append(
+                f"{index}) <b>{name}</b>{username_text}\n"
+                f"   🆔 آیدی: <code>{user_id}</code> | 👥 رفرال: <b>{referrals}</b> | 🎟 تیکت: <b>{tickets}</b>"
+            )
+
+        status_text = {"ended": "پایان‌یافته", "not_started": "به حدنصاب نرسیده", "cancelled": "لغوشده"}.get(gw.get("status"), gw.get("status", "نامشخص"))
+        report = (
+            f"📊 <b>آمار نهایی قرعه‌کشی</b>\n"
+            f"🎁 عنوان: <b>{esc(gw.get('title', 'بدون عنوان'))}</b>\n"
+            f"📌 وضعیت: {status_text}\n"
+            f"👥 تعداد کل شرکت‌کنندگان: <b>{total}</b>\n"
+            f"🔗 مجموع رفرال‌های ثبت‌شده: <b>{total_referrals}</b>\n"
+            f"\n<b>شرکت‌کنندگان به ترتیب تعداد رفرال:</b>\n\n"
+            + ("\n\n".join(lines) if lines else "هنوز شرکت‌کننده‌ای ثبت نشده است.")
+            + f"\n\nصفحه {page + 1} از {total_pages}"
+        )
+        nav = types.InlineKeyboardMarkup(row_width=2)
+        buttons = []
+        if page > 0:
+            buttons.append(ui_button("⬅️ صفحه قبل", f"stats_{gid}_{page - 1}", "primary"))
+        if page + 1 < total_pages:
+            buttons.append(ui_button("صفحه بعد ➡️", f"stats_{gid}_{page + 1}", "primary"))
+        if buttons:
+            nav.row(*buttons)
+        try:
+            bot.send_message(uid, report, parse_mode="HTML", reply_markup=nav if buttons else None, disable_web_page_preview=True)
+            bot.answer_callback_query(call.id, "آمار به پیام خصوصی شما ارسال شد.")
+        except Exception as exc:
+            print("send organizer giveaway stats:", exc)
+            bot.answer_callback_query(call.id, "برای دریافت آمار ابتدا ربات را در خصوصی /start کنید.", show_alert=True)
         return
 
     if data.startswith("manage_"):
