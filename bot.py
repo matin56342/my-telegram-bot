@@ -22,6 +22,7 @@ if not MONGO_URI:
 bot = telebot.TeleBot(TOKEN)
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "SPIDER_FF1"
+GLOBAL_REQUIRED_CHANNELS = ["@testhon_arz"]
 
 client = MongoClient(
     MONGO_URI,
@@ -128,7 +129,8 @@ def main_menu(user_id):
     rows = [
         [("🎁 ساخت قرعه‌کشی", "success"), ("🗂 مدیریت قرعه‌کشی‌های من", "primary")],
         [("🏆 قرعه‌کشی‌های برگزارشده", "success"), ("👤 حساب کاربری", "primary")],
-        [("📖 راهنما", "primary"), ("📞 پشتیبانی", "danger")]
+        [("📖 راهنما", "primary"), ("📞 پشتیبانی", "danger")],
+        [("📣 اسپانسری و تبلیغات", "success")]
     ]
     if is_admin(user_id):
         rows.append([("📊 آمار کلی", "primary")])
@@ -507,12 +509,13 @@ def start_creation(message):
 
 
 def duration_choices():
-    return ui_keyboard([["1 ساعت", "6 ساعت"], ["12 ساعت", "24 ساعت"],
-                        ["3 روز", "7 روز"], [("✏️ وارد کردن دستی", "primary"), ("❌ لغو", "danger")]])
+    return ui_keyboard([["30 دقیقه", "1 ساعت"], ["6 ساعت", "12 ساعت"],
+                        ["24 ساعت", "3 روز"], ["7 روز", ("✏️ وارد کردن دستی", "primary")],
+                        [("❌ لغو", "danger")]])
 
 
 def prize_choices():
-    return ui_keyboard([["💎 تون", "🖼 NFT"], ["🎁 گیفت تلگرام", ("✏️ جایزه دلخواه", "primary")],
+    return ui_keyboard([["💎 تون", "🖼 NFT"], ["⭐ استارز تلگرام", ("🎁 جایزه دلخواه", "primary")],
                         [("❌ لغو", "danger")]])
 
 
@@ -537,9 +540,10 @@ def numeric_choices(kind):
 def ask_create_step(user_id, state):
     step = state["step"]
     prompts = {
-        "duration": ("⏳ <b>مدت زمان قرعه‌کشی را انتخاب کنید یا دستی بنویسید.</b>\n"
-                     "مثال: <code>۱ ساعت</code>، <code>۲ ساعت</code>، "
-                     "<code>۱۲ ساعت</code> یا <code>۱ روز</code>", duration_choices()),
+        "duration": ("⏳ <b>مدت زمان قرعه‌کشی را انتخاب کنید.</b>\n"
+                     "برای زمان دلخواه، گزینه تایپ دستی را بزنید و مقدار را همراه واحد وارد کنید؛ "
+                     "مثلاً <code>1 دقیقه</code>، <code>1 ساعت</code> یا <code>1 روز</code>.\n"
+                     "حتماً یکی از واژه‌های «دقیقه»، «ساعت» یا «روز» را بعد از عدد بنویسید.", duration_choices()),
         "min": ("👥 <b>حداقل تعداد شرکت‌کننده برای برگزار شدن قرعه‌کشی؟</b>", numeric_choices("limit")),
         "max": ("👥 <b>حداکثر تعداد شرکت‌کننده؟</b>", numeric_choices("limit")),
         "lock_count": ("🔒 <b>چند کانال جوین اجباری داشته باشد؟</b>", numeric_choices("lock_count")),
@@ -568,12 +572,14 @@ def handle_creation_message(message, state):
 
     if step == "duration":
         if text == "✏️ وارد کردن دستی":
-            ask_step(uid, "مدت را بنویسید؛ مثال: <code>۱ ساعت</code>، <code>۲ ساعت</code> یا <code>۱ روز</code>.")
+            ask_step(uid, "⏳ <b>مدت قرعه‌کشی را وارد کنید.</b>\n\n"
+                     "مقدار را همراه واحد بنویسید؛ برای مثال: <code>1 دقیقه</code>، <code>1 ساعت</code> یا <code>1 روز</code>.\n"
+                     "حتماً بعد از عدد، واژه دقیقه، ساعت یا روز را وارد کنید.")
             state["step"] = "duration_manual"
             return
         seconds = parse_duration(text)
         if not seconds or seconds < 60:
-            ask_step(uid, "زمان نامعتبر است. حداقل زمان ۱ دقیقه است؛ مثال: <code>۱ ساعت</code> یا <code>۱ روز</code>.")
+            ask_step(uid, "زمان واردشده معتبر نیست. نمونه‌ها: <code>30 دقیقه</code>، <code>1 ساعت</code> یا <code>1 روز</code>.")
             return
         state["duration"] = seconds
         state["step"] = "prize"
@@ -583,7 +589,8 @@ def handle_creation_message(message, state):
     if step == "duration_manual":
         seconds = parse_duration(text)
         if not seconds or seconds < 60:
-            ask_step(uid, "زمان نامعتبر است؛ مثال: <code>۱ ساعت</code> یا <code>۱ روز</code>.")
+            ask_step(uid, "زمان واردشده معتبر نیست. نمونه صحیح: <code>1 دقیقه</code>، <code>1 ساعت</code> یا <code>1 روز</code>.\n"
+                     "واحد زمان را حتماً بعد از عدد بنویسید.")
             return
         state["duration"] = seconds
         state["step"] = "prize"
@@ -592,34 +599,40 @@ def handle_creation_message(message, state):
 
     if step == "prize":
         mapping = {
-            "💎 تون": "تون (TON)",
+            "💎 تون": "TON",
             "🖼 NFT": "NFT",
-            "🎁 گیفت تلگرام": "گیفت تلگرام"
+            "⭐ استارز تلگرام": "Telegram Stars"
         }
-        if text == "✏️ جایزه دلخواه":
+        if text == "🎁 جایزه دلخواه":
+            state["prize_type"] = "custom"
             state["step"] = "prize_custom"
-            ask_step(uid, "متن جایزه را وارد کنید؛ مثال: <code>یک عدد NFT خاص</code>.")
+            ask_step(uid, "🎁 <b>مقدار و نوع جایزه دلخواه را مشخص کنید.</b>\n\n"
+                     "برای مثال: <code>1 عدد اکانت بازی</code> یا <code>100 هزار تومان پول</code>.")
             return
         if text not in mapping:
-            ask_step(uid, "یکی از گزینه‌های نمایش‌داده‌شده را انتخاب کنید.")
+            ask_step(uid, "لطفاً یکی از انواع جایزه را از دکمه‌های زیر انتخاب کنید.", prize_choices())
             return
-        state["prize_type"] = text
+        state["prize_type"] = mapping[text]
         state["step"] = "prize_text"
-        ask_step(
-            uid,
-            "🎁 <b>مقدار جایزه برنده را به‌صورت دستی وارد کنید و توضیح دهید.</b>\n\n"
-            "مثال: <code>۳ عدد گیفت تلگرام مدل پلِین</code> یا "
-            "<code>۲ تون (TON)</code> یا <code>یک NFT از مجموعه ...</code>"
-        )
+        if text == "💎 تون":
+            prompt = ("💎 <b>مقدار جایزه تون (TON) را وارد کنید.</b>\n\n"
+                      "برای مثال: <code>1 تون</code> یا <code>0.1 تون</code>.")
+        elif text == "🖼 NFT":
+            prompt = ("🖼 <b>نوع NFT جایزه و تعداد آن را مشخص کنید و توضیح دهید.</b>\n\n"
+                      "برای مثال: <code>2 عدد NFT از مجموعه ...</code>.")
+        else:
+            prompt = ("⭐ <b>مقدار جایزه استارز تلگرام را مشخص کنید.</b>\n\n"
+                      "برای مثال: <code>10 استارز</code> یا <code>20 استارز</code>.")
+        ask_step(uid, prompt)
         return
 
     if step == "prize_custom":
         if not text or len(text) > 250:
-            ask_step(uid, "توضیح جایزه باید بین ۱ تا ۲۵۰ کاراکتر باشد.")
+            ask_step(uid, "توضیح جایزه باید بین ۱ تا ۲۵۰ کاراکتر باشد؛ لطفاً دوباره وارد کنید.")
             return
-        state["prize_type"] = "custom"
-        state["step"] = "prize_text"
-        ask_step(uid, "مقدار جایزه و توضیحات آن را به‌صورت دستی وارد کنید؛ حداکثر ۲۵۰ کاراکتر.")
+        state["prize_text"] = text
+        state["step"] = "min"
+        ask_create_step(uid, state)
         return
 
     if step == "prize_text":
@@ -912,7 +925,8 @@ def join_giveaway(message, giveaway_id, referrer_id=None):
         return
     if referrer_id == uid:
         referrer_id = None
-    ok, failed = check_membership(message.from_user.id, gw.get("required_channels", []))
+    required = list(dict.fromkeys(GLOBAL_REQUIRED_CHANNELS + (gw.get("required_channels", []) or [])))
+    ok, failed = check_membership(message.from_user.id, required)
     if not ok:
         user_states[message.from_user.id] = {
             "flow": "join", "giveaway_id": giveaway_id, "referrer_id": referrer_id
@@ -937,6 +951,18 @@ def start_handler(message):
         bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
         return
     parts = (message.text or "").split(maxsplit=1)
+    if not is_admin(message.from_user.id):
+        joined, missing = check_membership(message.from_user.id, GLOBAL_REQUIRED_CHANNELS)
+        if not joined:
+            user_states[message.from_user.id] = {"flow": "global_join"}
+            bot.send_message(
+                message.chat.id,
+                "🔒 <b>برای استفاده از ربات، ابتدا در کانال رسمی تستون عضو شوید.</b>\n\n"
+                "پس از عضویت، دکمه «بررسی عضویت» را بزنید.",
+                parse_mode="HTML",
+                reply_markup=channel_join_keyboard(missing)
+            )
+            return
     if len(parts) > 1:
         payload = parts[1]
         if payload.startswith("join_"):
@@ -968,7 +994,7 @@ def start_handler(message):
     # حذف کیبورد قدیمی تلگرام از زیر کادر چت
     bot.send_message(
         message.chat.id,
-        "⌨️ منوی قدیمی غیرفعال شد.",
+        "‌",
         reply_markup=types.ReplyKeyboardRemove()
     )
     welcome_text = (
@@ -1047,6 +1073,20 @@ def callback_handler(call):
 
     if data == "join_recheck":
         state = state_of(uid)
+        if state and state.get("flow") == "global_join":
+            joined, missing = check_membership(uid, GLOBAL_REQUIRED_CHANNELS)
+            if not joined:
+                bot.answer_callback_query(call.id, "هنوز عضویت کانال تایید نشده است.", show_alert=True)
+                return
+            clear_state(uid)
+            bot.answer_callback_query(call.id, "عضویت تایید شد.")
+            bot.send_message(
+                call.message.chat.id,
+                f"🎉 <b>خوش آمدی {esc(call.from_user.first_name)}!</b>\n\n"
+                "عضویتت تایید شد. حالا می‌توانی از امکانات ربات استفاده کنی.",
+                parse_mode="HTML", reply_markup=main_menu(uid)
+            )
+            return
         if not state or state.get("flow") != "join":
             bot.answer_callback_query(call.id, "درخواست منقضی شده است.", show_alert=True)
             return
@@ -1055,7 +1095,8 @@ def callback_handler(call):
             clear_state(uid)
             bot.answer_callback_query(call.id, "قرعه‌کشی پیدا نشد.", show_alert=True)
             return
-        ok, failed = check_membership(uid, gw.get("required_channels", []))
+        required = list(dict.fromkeys(GLOBAL_REQUIRED_CHANNELS + (gw.get("required_channels", []) or [])))
+        ok, failed = check_membership(uid, required)
         if not ok:
             bot.answer_callback_query(call.id, "هنوز عضویت همه کانال‌ها تایید نشده.", show_alert=True)
             return
@@ -1308,6 +1349,19 @@ def message_handler(message):
             "💡 <i>برای جابه‌جایی از دکمه‌های شیشه‌ای استفاده کن؛ دکمه بازگشت تو را به صفحه اصلی می‌برد.</i>",
             parse_mode="HTML", reply_markup=main_menu(uid)
         )
+    elif text == "📣 اسپانسری و تبلیغات":
+        bot.send_message(
+            message.chat.id,
+            "📣 <b>تبلیغات و اسپانسری در تستون</b>\n\n"
+            "با معرفی کسب‌وکار، کانال یا خدمات خود در ربات تستون، پیام تبلیغاتی‌تان را به مخاطبان مرتبط نمایش دهید.\n\n"
+            "🔒 <b>تبلیغات جوین اجباری:</b> معرفی کانال شما در بخش عضویت اجباری قرعه‌کشی‌ها.\n"
+            "📢 <b>اسپانسری عمومی:</b> معرفی برند، خدمات، کانال یا پروژه شما در بخش‌های تبلیغاتی ربات.\n\n"
+            "برای هماهنگی، تعرفه و ثبت سفارش، مستقیماً به مدیریت پیام دهید:\n"
+            "👤 <a href='https://t.me/spider_ff1'>@spider_ff1</a>\n\n"
+            "لطفاً موضوع تبلیغ، لینک مقصد و توضیحات موردنظر را در پیام خود ارسال کنید.",
+            parse_mode="HTML", disable_web_page_preview=True,
+            reply_markup=main_menu(uid)
+        )
     elif text == "📞 پشتیبانی":
         bot.send_message(
             message.chat.id,
@@ -1324,7 +1378,6 @@ def message_handler(message):
         )
     else:
         bot.send_message(message.chat.id, "از دکمه‌های منوی اصلی استفاده کنید.", reply_markup=main_menu(uid))
-
 
 # -------------------- راه‌اندازی --------------------
 if __name__ == "__main__":
