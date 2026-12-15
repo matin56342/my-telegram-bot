@@ -2,46 +2,26 @@ import telebot
 from telebot import types
 from keep_alive import keep_alive
 import os
-import requests
 import time
-from datetime import datetime
-import random
-import string
-import inspect
+import re
+import secrets
+import threading
 from html import escape
-from types import SimpleNamespace
 from pymongo import MongoClient
+from bson.objectid import ObjectId
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 if not TOKEN:
-    raise RuntimeError("متغیر TELEGRAM_TOKEN تنظیم نشده است.")
+    raise RuntimeError("TELEGRAM_TOKEN not set")
 
 bot = telebot.TeleBot(TOKEN)
 
 MONGO_URI = os.environ.get("MONGO_URI")
 if not MONGO_URI:
-    raise RuntimeError("متغیر MONGO_URI تنظیم نشده است.")
-
-REQUIRED_CHANNELS = ("@testhon_arz",)
+    raise RuntimeError("MONGO_URI not set")
 
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "Spider_ff1"
-WELCOME_IMAGE_URL = "https://i.ibb.co/your-image-link.jpg"
-BOT_USERNAME = ""
-
-COINS = {
-    "90": {"sym": "BTC", "fa": "بیت کوین"},
-    "80": {"sym": "ETH", "fa": "اتریوم"},
-    "2710": {"sym": "BNB", "fa": "بایننس"},
-    "2": {"sym": "DOGE", "fa": "دوج کوین"},
-    "518": {"sym": "USDT", "fa": "تتر"},
-    "2713": {"sym": "TRX", "fa": "ترون"},
-    "43770": {"sym": "TON", "fa": "تون کوین"},
-    "48543": {"sym": "SOL", "fa": "سولانا"},
-    "58": {"sym": "XRP", "fa": "ریپل"},
-    "27500": {"sym": "SHIB", "fa": "شیبا اینو"},
-    "47449": {"sym": "SUI", "fa": "سویی"}
-}
 
 try:
     client = MongoClient(
@@ -52,1229 +32,1014 @@ try:
         tlsAllowInvalidCertificates=True
     )
     db = client['testhon_bot']
-    users_col = db['users']
-    shop_col = db['ads']
-    print("✅ اتصال به دیتابیس با موفقیت انجام شد.")
+    giveaways_col = db['giveaways']
+    participants_col = db['giveaway_participants']
+    users_col = db['giveaway_users']
+    print("✅ MongoDB connected")
 except Exception as e:
-    raise RuntimeError(f"خطا در اتصال به دیتابیس: {e}")
+    raise RuntimeError(f"MongoDB error: {e}")
 
-CACHE_DURATION = 60
-cached_data = None
-last_fetch_time = 0
-cached_toman_rate = 0
-last_toman_time = 0
-last_toman_source = ""
+BOT_USERNAME = ""
 user_states = {}
 
 
-# =====================================================
-# ابزارهای عمومی
-# =====================================================
-
-def safe_text(value):
-    return escape(str(value if value is not None else ""))
+def safe_text(v):
+    return escape(str(v if v is not None else ""))
 
 
-def user_has_pin(user_id_str):
-    user = users_col.find_one({"user_id": str(user_id_str)})
-    return bool(user and user.get("sub_expiry", 0) > time.time())
-
-
-def is_crypto_ad_query(base=None):
-    query = dict(base or {})
-    query["$or"] = [
-        {"category": "crypto"},
-        {"category": {"$exists": False}},
-        {"category": None}
-    ]
-    return query
-
-
-def is_user_member(user_id):
-    """برای باز شدن ربات، عضویت کاربر در هر دو کانال الزامی است."""
-    allowed_statuses = ("member", "administrator", "creator")
-
-    for channel_username in REQUIRED_CHANNELS:
+def get_bot_username():
+    global BOT_USERNAME
+    if BOT_USERNAME:
+        return BOT_USERNAME
+    for _ in range(3):
         try:
-            member = bot.get_chat_member(channel_username, user_id)
-            if member.status not in allowed_statuses:
-                return False
+            BOT_USERNAME = bot.get_me().username
+            return BOT_USERNAME
         except Exception as e:
-            print(f"⚠️ خطا در بررسی عضویت {channel_username}: {e}")
-            return False
+            print(f"Error getting username: {e}")
+            time.sleep(1)
+    return ""
 
+
+def check_membership(user_id, channels):
+    if not channels:
+        return True, []
+    failed = []
+    for ch in channels:
+        try:
+            ch_clean = ch if ch.startswith('@') else '@' + ch
+            member = bot.get_chat_member(ch_clean, user_id)
+            if member.status not in ('member', 'administrator', 'creator'):
+                failed.append(ch_clean)
+        except Exception as e:
+            print(f"Membership error {ch}: {e}")
+            failed.append(ch_clean)
+    return len(failed) == 0, failed
+
+
+def check_bot_is_admin(channel):
+    try:
+        ch_clean = channel if channel.startswith('@') else '@' + channel
+        bot_me = bot.get_me()
+        bot_member = bot.get_chat_member(ch_clean, bot_me.id)
+        if bot_member.status in ('administrator', 'creator'):
+            return True, None
+        return False, "ربات در این کانال ادمین نیست"
+    except Exception:
+        return False, "دسترسی به کانال ممکن نیست"
+
+
+def format_time_left(seconds):
+    if seconds <= 0:
+        return "پایان یافته"
+    days = int(seconds // 86400)
+    hours = int((seconds % 86400) // 3600)
+    minutes = int((seconds % 3600) // 60)
+    parts = []
+    if days > 0:
+        parts.append(f"{days} روز")
+    if hours > 0:
+        parts.append(f"{hours} ساعت")
+    if minutes > 0 and days == 0:
+        parts.append(f"{minutes} دقیقه")
+    if not parts:
+        parts.append(f"{int(seconds)} ثانیه")
+    return " و ".join(parts)
+
+
+def parse_duration(text):
+    patterns = {'ثانیه': 1, 'دقیقه': 60, 'ساعت': 3600, 'روز': 86400, 'هفته': 604800}
+    text = text.strip().lower()
+    for word, mult in patterns.items():
+        if word in text:
+            m = re.search(r'(\d+)', text)
+            if m:
+                return int(m.group(1)) * mult
+    m = re.search(r'^(\d+)$', text)
+    if m:
+        return int(m.group(1)) * 60
+    return None
+
+
+def get_prize_emoji(prize_type):
+    return {"nft": "🖼", "ton": "💎", "usdt": "💵", "gift": "🎁", "custom": "🏆"}.get(prize_type, "🎁")
+
+
+def get_prize_label(prize_type):
+    return {"nft": "NFT", "ton": "تون (TON)", "usdt": "تتر (USDT)", "gift": "گیفت تلگرام", "custom": "جایزه دلخواه"}.get(prize_type, "جایزه")
+
+
+def save_user(user):
+    users_col.update_one(
+        {"user_id": str(user.id)},
+        {"$set": {
+            "user_id": str(user.id),
+            "first_name": user.first_name,
+            "username": user.username,
+            "last_seen": time.time()
+        }},
+        upsert=True
+    )
+
+
+def clear_state(user_id):
+    user_states.pop(user_id, None)
+
+
+def get_state(user_id):
+    return user_states.get(user_id)
+
+
+def build_giveaway_text(gw):
+    now = time.time()
+    ends_at = gw.get('ends_at', 0)
+    time_left = max(0, ends_at - now)
+    participants_count = participants_col.count_documents({"giveaway_id": str(gw['_id'])})
+    total_tickets = gw.get('total_tickets', 0)
+    emoji = get_prize_emoji(gw['prize_type'])
+    
+    text = f"{emoji} <b>قرعه‌کشی</b>\n\n"
+    text += f"🎁 <b>جایزه:</b> {safe_text(gw.get('prize_text', ''))}\n\n"
+    
+    status = gw.get('status', 'active')
+    if status == 'active':
+        text += f"⏰ <b>زمان باقی‌مانده:</b> {format_time_left(time_left)}\n"
+    elif status == 'ended':
+        text += "🔚 <b>این قرعه‌کشی پایان یافته</b>\n"
+    elif status == 'cancelled':
+        text += "❌ <b>این قرعه‌کشی لغو شده</b>\n"
+    
+    text += f"👥 <b>شرکت‌کنندگان:</b> {participants_count} نفر\n"
+    text += f"🎫 <b>مجموع تیکت‌ها:</b> {total_tickets}\n"
+    
+    if gw.get('num_winners', 1) > 1:
+        text += f"🏆 <b>تعداد برنده:</b> {gw['num_winners']} نفر\n"
+    
+    if gw.get('required_channels') and status == 'active':
+        text += "\n⚠️ <b>شرایط شرکت:</b>\n"
+        for ch in gw['required_channels']:
+            text += f"  • عضویت در {ch}\n"
+    
+    if status == 'active':
+        text += "\n<i>برای شرکت روی دکمه زیر بزنید</i>"
+    return text
+
+
+def build_giveaway_buttons(gw):
+    bot_username = get_bot_username()
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    if gw.get('status') == 'active' and bot_username:
+        markup.add(types.InlineKeyboardButton(
+            f"🎯 شرکت در قرعه‌کشی (🎫 {gw.get('min_tickets', 1)} تیکت)",
+            url=f"https://t.me/{bot_username}?start=join_{gw['_id']}"
+        ))
+        markup.add(types.InlineKeyboardButton(
+            "🎁 دعوت دوستان (+1 تیکت)",
+            url=f"https://t.me/{bot_username}?start=ref_{gw['_id']}"
+        ))
+    return markup
+
+
+def post_giveaway_to_channel(gw):
+    try:
+        ch_clean = gw['channel'] if gw['channel'].startswith('@') else '@' + gw['channel']
+        sent = bot.send_message(
+            ch_clean,
+            build_giveaway_text(gw),
+            parse_mode="HTML",
+            reply_markup=build_giveaway_buttons(gw),
+            disable_web_page_preview=True
+        )
+        return True, sent.message_id, None
+    except Exception as e:
+        return False, None, str(e)
+
+
+def update_giveaway_post(gw):
+    try:
+        if not gw.get('channel_message_id'):
+            return False
+        ch_clean = gw['channel'] if gw['channel'].startswith('@') else '@' + gw['channel']
+        bot.edit_message_text(
+            build_giveaway_text(gw),
+            chat_id=ch_clean,
+            message_id=gw['channel_message_id'],
+            parse_mode="HTML",
+            reply_markup=build_giveaway_buttons(gw),
+            disable_web_page_preview=True
+        )
+        return True
+    except Exception as e:
+        print(f"Update post error: {e}")
+        return False
+
+
+def select_winners(giveaway_id, num_winners):
+    participants = list(participants_col.find({"giveaway_id": str(giveaway_id)}))
+    if not participants:
+        return []
+    num_winners = min(num_winners, len(participants))
+    winners = []
+    pool = list(participants)
+    for _ in range(num_winners):
+        if not pool:
+            break
+        total = sum(p.get('tickets', 1) for p in pool)
+        if total <= 0:
+            break
+        roll = secrets.randbelow(total)
+        running = 0
+        selected = 0
+        for i, p in enumerate(pool):
+            running += p.get('tickets', 1)
+            if roll < running:
+                selected = i
+                break
+        winners.append(pool.pop(selected))
+    return winners
+
+
+def finalize_giveaway(gw):
+    giveaway_id = str(gw['_id'])
+    if gw.get('status') != 'active':
+        return
+    winners = select_winners(giveaway_id, gw.get('num_winners', 1))
+    giveaways_col.update_one(
+        {"_id": gw['_id']},
+        {"$set": {
+            "status": "ended",
+            "ended_at": time.time(),
+            "winners": [w['user_id'] for w in winners]
+        }}
+    )
+    winners_text = ""
+    if winners:
+        winners_text = "\n\n🏆 <b>برندگان:</b>\n"
+        for i, w in enumerate(winners, 1):
+            name = w.get('first_name', 'کاربر')
+            username = w.get('username')
+            tickets = w.get('tickets', 1)
+            if username:
+                winners_text += f"{i}. <a href='tg://user?id={w['user_id']}'>{safe_text(name)}</a> (@{safe_text(username)}) - 🎫 {tickets}\n"
+            else:
+                winners_text += f"{i}. <a href='tg://user?id={w['user_id']}'>{safe_text(name)}</a> - 🎫 {tickets}\n"
+    else:
+        winners_text = "\n\n😔 <b>هیچ شرکت‌کننده‌ای نبود</b>"
+    try:
+        ch_clean = gw['channel'] if gw['channel'].startswith('@') else '@' + gw['channel']
+        gw_updated = giveaways_col.find_one({"_id": gw['_id']})
+        text = build_giveaway_text(gw_updated) + winners_text
+        bot.edit_message_text(
+            text,
+            chat_id=ch_clean,
+            message_id=gw.get('channel_message_id'),
+            parse_mode="HTML",
+            disable_web_page_preview=True
+        )
+    except Exception as e:
+        print(f"Final edit error: {e}")
+    for w in winners:
+        try:
+            notification = (
+                f"🎉 <b>تبریک!</b>\n\n"
+                f"شما در قرعه‌کشی <b>{safe_text(gw.get('prize_text', ''))}</b> برنده شدید!\n\n"
+                f"📞 برای دریافت جایزه با ادمین کانال <b>{safe_text(gw['channel'])}</b> در ارتباط باشید.\n\n"
+                f"🏆 <i>ربات قرعه‌کشی تستون</i>"
+            )
+            bot.send_message(int(w['user_id']), notification, parse_mode="HTML")
+        except Exception as e:
+            print(f"Winner notify error {w['user_id']}: {e}")
+
+
+def giveaway_scheduler():
+    while True:
+        try:
+            now = time.time()
+            ended = list(giveaways_col.find({
+                "status": "active",
+                "ends_at": {"$lte": now}
+            }))
+            for gw in ended:
+                try:
+                    finalize_giveaway(gw)
+                except Exception as e:
+                    print(f"Finalize error {gw['_id']}: {e}")
+        except Exception as e:
+            print(f"Scheduler error: {e}")
+        time.sleep(30)
+
+
+def main_menu(user_id):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup.add("🎁 ساخت قرعه‌کشی", "📋 قرعه‌کشی‌های من")
+    markup.add("📖 راهنما", "📞 پشتیبانی")
+    if str(user_id) == str(ADMIN_USER_ID):
+        markup.add("📊 آمار کلی")
+    return markup
+
+
+def prize_type_menu():
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton("🖼 NFT", callback_data="pt_nft"),
+        types.InlineKeyboardButton("💎 تون", callback_data="pt_ton"),
+    )
+    markup.add(
+        types.InlineKeyboardButton("💵 تتر", callback_data="pt_usdt"),
+        types.InlineKeyboardButton("🎁 گیفت تلگرام", callback_data="pt_gift"),
+    )
+    markup.add(types.InlineKeyboardButton("🏆 جایزه دلخواه", callback_data="pt_custom"))
+    markup.add(types.InlineKeyboardButton("❌ لغو", callback_data="cancel_wizard"))
+    return markup
+
+
+def duration_menu():
+    markup = types.InlineKeyboardMarkup(row_width=3)
+    markup.add(
+        types.InlineKeyboardButton("⚡ 1 دقیقه تست", callback_data="dur_60"),
+        types.InlineKeyboardButton("1 ساعت", callback_data="dur_3600"),
+        types.InlineKeyboardButton("6 ساعت", callback_data="dur_21600"),
+    )
+    markup.add(
+        types.InlineKeyboardButton("12 ساعت", callback_data="dur_43200"),
+        types.InlineKeyboardButton("24 ساعت", callback_data="dur_86400"),
+        types.InlineKeyboardButton("3 روز", callback_data="dur_259200"),
+    )
+    markup.add(
+        types.InlineKeyboardButton("7 روز", callback_data="dur_604800"),
+        types.InlineKeyboardButton("✏️ دلخواه", callback_data="dur_custom"),
+    )
+    markup.add(types.InlineKeyboardButton("❌ لغو", callback_data="cancel_wizard"))
+    return markup
+
+
+def min_tickets_menu():
+    markup = types.InlineKeyboardMarkup(row_width=4)
+    markup.add(
+        types.InlineKeyboardButton("1 🎫", callback_data="mt_1"),
+        types.InlineKeyboardButton("2 🎫", callback_data="mt_2"),
+        types.InlineKeyboardButton("5 🎫", callback_data="mt_5"),
+        types.InlineKeyboardButton("10 🎫", callback_data="mt_10"),
+    )
+    markup.add(types.InlineKeyboardButton("❌ لغو", callback_data="cancel_wizard"))
+    return markup
+
+
+def winners_menu():
+    markup = types.InlineKeyboardMarkup(row_width=4)
+    markup.add(
+        types.InlineKeyboardButton("1 نفر", callback_data="wn_1"),
+        types.InlineKeyboardButton("2 نفر", callback_data="wn_2"),
+        types.InlineKeyboardButton("3 نفر", callback_data="wn_3"),
+        types.InlineKeyboardButton("5 نفر", callback_data="wn_5"),
+    )
+    markup.add(types.InlineKeyboardButton("❌ لغو", callback_data="cancel_wizard"))
+    return markup
+
+
+def confirm_menu():
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton("✅ تایید و ارسال", callback_data="confirm_wizard"),
+        types.InlineKeyboardButton("❌ لغو", callback_data="cancel_wizard"),
+    )
+    return markup
+
+
+def channel_check_menu(channels):
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    for ch in channels:
+        ch_clean = ch if ch.startswith('@') else '@' + ch
+        markup.add(types.InlineKeyboardButton(
+            f"📢 عضویت در {ch_clean}",
+            url=f"https://t.me/{ch_clean.lstrip('@')}"
+        ))
+    markup.add(types.InlineKeyboardButton("✅ عضو شدم", callback_data="recheck_membership"))
+    markup.add(types.InlineKeyboardButton("❌ لغو", callback_data="cancel_join"))
+    return markup
+
+
+@bot.message_handler(commands=['start'])
+def start(message):
+    user_id = message.from_user.id
+    save_user(message.from_user)
+    args = (message.text or "").split()
+    if len(args) > 1:
+        payload = args[1]
+        if payload.startswith("join_"):
+            handle_join_link(message, payload[5:])
+            return
+        if payload.startswith("ref_"):
+            parts = payload[4:].split("_")
+            if len(parts) == 2:
+                handle_ref_link(message, parts[0], parts[1])
+                return
+    welcome = (
+        f"سلام {safe_text(message.from_user.first_name)} عزیز! 👋\n\n"
+        "به <b>ربات قرعه‌کشی تستون</b> خوش آمدید! 🎁\n\n"
+        "🎯 اینجا می‌تونید قرعه‌کشی‌های NFT، تون، تتر و گیفت برگزار کنید.\n\n"
+        "از منوی زیر شروع کنید:"
+    )
+    bot.send_message(user_id, welcome, parse_mode="HTML", reply_markup=main_menu(user_id))
+
+
+def handle_join_link(message, giveaway_id):
+    user_id = message.from_user.id
+    try:
+        gw = giveaways_col.find_one({"_id": ObjectId(giveaway_id)})
+    except Exception:
+        gw = None
+    if not gw:
+        bot.send_message(user_id, "❌ این قرعه‌کشی وجود ندارد.", reply_markup=main_menu(user_id))
+        return
+    if gw.get('status') != 'active' or gw.get('ends_at', 0) < time.time():
+        bot.send_message(user_id, "❌ این قرعه‌کشی به پایان رسیده یا لغو شده.", reply_markup=main_menu(user_id))
+        return
+    ok, failed = check_membership(user_id, gw.get('required_channels', []))
+    if not ok:
+        user_states[user_id] = {"join_giveaway_id": giveaway_id}
+        text = "⚠️ <b>برای شرکت، ابتدا در کانال‌های زیر عضو شوید:</b>\n\n"
+        for ch in failed:
+            text += f"  • {ch}\n"
+        text += "\nپس از عضویت، روی دکمه «✅ عضو شدم» بزنید."
+        bot.send_message(user_id, text, parse_mode="HTML", reply_markup=channel_check_menu(failed))
+        return
+    add_participant(user_id, message.from_user, gw)
+
+
+def handle_ref_link(message, giveaway_id, referrer_id):
+    user_id = message.from_user.id
+    if str(user_id) == str(referrer_id):
+        bot.send_message(user_id, "😊 نمی‌تونید خودتون رو معرفی کنید!", reply_markup=main_menu(user_id))
+        return
+    try:
+        gw = giveaways_col.find_one({"_id": ObjectId(giveaway_id)})
+    except Exception:
+        gw = None
+    if not gw:
+        bot.send_message(user_id, "❌ این قرعه‌کشی وجود ندارد.", reply_markup=main_menu(user_id))
+        return
+    if gw.get('status') != 'active' or gw.get('ends_at', 0) < time.time():
+        bot.send_message(user_id, "❌ این قرعه‌کشی به پایان رسیده.", reply_markup=main_menu(user_id))
+        return
+    existing = participants_col.find_one({"giveaway_id": giveaway_id, "user_id": str(user_id)})
+    if existing:
+        bot.send_message(user_id, "✅ شما قبلاً در این قرعه‌کشی شرکت کرده‌اید.", reply_markup=main_menu(user_id))
+        return
+    referrer = participants_col.find_one({"giveaway_id": giveaway_id, "user_id": str(referrer_id)})
+    if not referrer:
+        handle_join_link(message, giveaway_id)
+        return
+    ok, failed = check_membership(user_id, gw.get('required_channels', []))
+    if not ok:
+        user_states[user_id] = {"join_giveaway_id": giveaway_id, "referred_by": str(referrer_id)}
+        text = "⚠️ <b>برای شرکت، ابتدا در کانال‌های زیر عضو شوید:</b>\n\n"
+        for ch in failed:
+            text += f"  • {ch}\n"
+        text += "\nپس از عضویت، روی دکمه «✅ عضو شدم» بزنید."
+        bot.send_message(user_id, text, parse_mode="HTML", reply_markup=channel_check_menu(failed))
+        return
+    process_referral(user_id, message.from_user, gw, str(referrer_id))
+
+
+def add_participant(user_id, user, gw, referred_by=None):
+    giveaway_id = str(gw['_id'])
+    existing = participants_col.find_one({"giveaway_id": giveaway_id, "user_id": str(user_id)})
+    if existing:
+        tickets = existing.get('tickets', 1)
+        total_tickets = gw.get('total_tickets', 0)
+        participants_count = participants_col.count_documents({"giveaway_id": giveaway_id})
+        chance = (tickets / total_tickets * 100) if total_tickets > 0 else 0
+        text = (
+            f"✅ <b>شما قبلاً در این قرعه‌کشی شرکت کرده‌اید!</b>\n\n"
+            f"🎫 <b>تیکت‌های شما:</b> {tickets}\n"
+            f"👥 <b>شرکت‌کنندگان:</b> {participants_count}\n"
+            f"📊 <b>شانس برد:</b> {chance:.1f}%\n\n"
+            f"💡 برای تیکت بیشتر، دوستان خود را دعوت کنید:"
+        )
+        bot_username = get_bot_username()
+        ref_link = f"https://t.me/{bot_username}?start=ref_{giveaway_id}_{user_id}"
+        markup = types.InlineKeyboardMarkup(row_width=1)
+        markup.add(types.InlineKeyboardButton("🎁 دعوت دوستان (+1 تیکت)", url=ref_link))
+        bot.send_message(user_id, text, parse_mode="HTML", reply_markup=markup)
+        return False
+    min_tickets = gw.get('min_tickets', 1)
+    participants_col.insert_one({
+        "giveaway_id": giveaway_id,
+        "user_id": str(user_id),
+        "first_name": user.first_name,
+        "username": user.username,
+        "tickets": min_tickets,
+        "joined_at": time.time(),
+        "referred_by": referred_by
+    })
+    giveaways_col.update_one({"_id": gw['_id']}, {"$inc": {"total_tickets": min_tickets}})
+    gw_updated = giveaways_col.find_one({"_id": gw['_id']})
+    update_giveaway_post(gw_updated)
+    total_tickets = gw_updated.get('total_tickets', 0)
+    participants_count = participants_col.count_documents({"giveaway_id": giveaway_id})
+    chance = (min_tickets / total_tickets * 100) if total_tickets > 0 else 0
+    text = (
+        f"🎉 <b>با موفقیت در قرعه‌کشی شرکت کردید!</b>\n\n"
+        f"🎫 <b>تیکت‌های شما:</b> {min_tickets}\n"
+        f"👥 <b>شرکت‌کنندگان:</b> {participants_count}\n"
+        f"📊 <b>شانس برد:</b> {chance:.1f}%\n\n"
+        f"💡 برای تیکت بیشتر، دوستان خود را دعوت کنید:"
+    )
+    bot_username = get_bot_username()
+    ref_link = f"https://t.me/{bot_username}?start=ref_{giveaway_id}_{user_id}"
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(types.InlineKeyboardButton("🎁 دعوت دوستان (+1 تیکت)", url=ref_link))
+    bot.send_message(user_id, text, parse_mode="HTML", reply_markup=markup)
     return True
 
 
-def send_join_warning(chat_id):
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(
-        colored_button(
-            "📢 عضویت در کانال تستون ارز",
-            url="https://t.me/testhon_arz"
-        ),
-        colored_button(
-            "✅ عضو شدم",
-            callback_data="check_join"
-        )
-    )
-    bot.send_message(
-        chat_id,
-        "⚠️ برای استفاده از ربات، ابتدا در کانال تستون ارز عضو شوید و سپس «عضو شدم» را بزنید.",
-        reply_markup=markup
-    )
-
-
-# =====================================================
-# دریافت قیمت ارزهای دیجیتال
-# =====================================================
-
-def get_crypto_prices():
-    global cached_data, last_fetch_time
-    current_time = time.time()
-
-    if cached_data and current_time - last_fetch_time < CACHE_DURATION:
-        return cached_data
-
-    ids = ",".join(COINS.keys())
-    url = f"https://api.coinlore.net/api/ticker/?id={ids}"
-
-    try:
-        response = requests.get(url, timeout=15)
-        response.raise_for_status()
-        data = response.json()
-        result = {str(item['id']): item for item in data}
-        cached_data = result
-        last_fetch_time = current_time
-        return result
-    except Exception as e:
-        print(f"❌ خطا در دریافت قیمت ارزها: {e}")
-        return cached_data if cached_data else {}
-
-
-# =====================================================
-# دریافت نرخ دلار به تومان
-# =====================================================
-
-def get_toman_price(force_refresh=False):
-    """دریافت نرخ دلار بازار آزاد تهران؛ ابتدا NerkhAra و سپس والکس و نوبیتکس.
-
-    در صورت قطع همه منابع، آخرین نرخ موفق حفظ می‌شود و زمان دریافت آن
-    تغییر نمی‌کند تا در پیام ربات به‌عنوان نرخ قدیمی مشخص شود.
-    """
-    global cached_toman_rate, last_toman_time, last_toman_source
-
-    now = time.time()
-    if (not force_refresh and cached_toman_rate > 0
-            and now - last_toman_time < CACHE_DURATION):
-        return cached_toman_rate
-
-    headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; TesthonBot/1.0)",
-        "Accept": "application/json",
-        "Cache-Control": "no-cache",
-        "Pragma": "no-cache"
-    }
-
-    # منبع اول: NerkhAra؛ نرخ دلار بازار آزاد تهران، واحد IRT یعنی تومان.
-    try:
-        url = "https://nerkhara.com/api/v1/latest/usd.json"
-        response = requests.get(url, headers=headers, timeout=15)
-        response.raise_for_status()
-        payload = response.json()
-        item = payload.get("item") or {}
-        rate_value = item.get("price")
-
-        if rate_value is not None:
-            rate = float(rate_value)
-            if (1000 < rate < 10000000
-                    and item.get("unit") == "IRT"
-                    and not item.get("stale", True)):
-                cached_toman_rate = rate
-                last_toman_time = time.time()
-                last_toman_source = "NerkhAra (بازار آزاد تهران)"
-                print(f"✅ نرخ دلار بازار آزاد از NerkhAra: {rate:,.0f} تومان")
-                return rate
-
-        print("⚠️ نرخ NerkhAra قدیمی یا نامعتبر است.")
-    except Exception as e:
-        print(f"❌ خطای NerkhAra در دریافت نرخ دلار: {type(e).__name__}: {e}")
-
-    # منبع دوم: والکس؛ نماد USDTTMN بر حسب تومان.
-    try:
-        url = "https://api.wallex.ir/v1/otc/markets"
-        response = requests.get(url, headers=headers, timeout=15)
-        response.raise_for_status()
-        payload = response.json()
-        result = payload.get("result") or {}
-        symbols = result.get("symbols") or {}
-        market = symbols.get("USDTTMN") or result.get("USDTTMN")
-
-        if market is None and isinstance(symbols, list):
-            market = next((x for x in symbols if x.get("symbol") == "USDTTMN"), None)
-        if market is None and isinstance(result, list):
-            market = next((x for x in result if x.get("symbol") == "USDTTMN"), None)
-
-        stats = (market or {}).get("stats") or {}
-        rate_value = stats.get("lastPrice") or (market or {}).get("lastPrice")
-
-        if rate_value is not None:
-            rate = float(rate_value)
-            if 1000 < rate < 10000000:
-                cached_toman_rate = rate
-                last_toman_time = time.time()
-                last_toman_source = "Wallex (USDT)"
-                print(f"✅ نرخ تتر از والکس: {rate:,.0f} تومان")
-                return rate
-
-        print("⚠️ نرخ معتبر USDTTMN در پاسخ والکس پیدا نشد.")
-    except Exception as e:
-        print(f"❌ خطای والکس در دریافت نرخ دلار: {type(e).__name__}: {e}")
-
-    # منبع سوم: نوبیتکس؛ قیمت USDTIRT ریالی است و به تومان تبدیل می‌شود.
-    try:
-        url = "https://apiv2.nobitex.ir/v3/orderbook/USDTIRT"
-        response = requests.get(url, headers=headers, timeout=15)
-        response.raise_for_status()
-        payload = response.json()
-
-        if payload.get("status") not in (None, "ok"):
-            raise ValueError(f"وضعیت پاسخ نوبیتکس: {payload.get('status')}")
-
-        rate_value = payload.get("lastTradePrice")
-        if rate_value is None:
-            bids = payload.get("bids") or []
-            asks = payload.get("asks") or []
-            if bids and asks:
-                rate_value = (float(bids[0][0]) + float(asks[0][0])) / 2
-
-        if rate_value is not None:
-            rate = float(rate_value) / 10.0
-            if 1000 < rate < 10000000:
-                cached_toman_rate = rate
-                last_toman_time = time.time()
-                last_toman_source = "Nobitex (USDT)"
-                print(f"✅ نرخ تتر از نوبیتکس: {rate:,.0f} تومان")
-                return rate
-
-        print("⚠️ قیمت USDTIRT در پاسخ نوبیتکس معتبر نبود.")
-    except Exception as e:
-        print(f"❌ خطای نوبیتکس در دریافت نرخ دلار: {type(e).__name__}: {e}")
-
-    # اگر همه منابع قطع بودند، نرخ قبلی را بدون تغییر زمان دریافت برگردان.
-    if cached_toman_rate > 0:
-        age = int(time.time() - last_toman_time) if last_toman_time else -1
-        print(f"⚠️ همه منابع ناموفق بودند؛ نرخ ذخیره‌شده نمایش داده می‌شود. سن نرخ: {age} ثانیه")
-        return cached_toman_rate
-
-    print("❌ دریافت نرخ دلار از تمام منابع ناموفق بود و نرخ ذخیره‌شده‌ای وجود ندارد.")
-    return 0
-
-
-
-# =====================================================
-# ساخت پیام قیمت لحظه‌ای
-# =====================================================
-
-def build_price_message():
-    global last_fetch_time, BOT_USERNAME
-    data = get_crypto_prices()
-    usd_rate = get_toman_price(force_refresh=True)
-
-    message = f"📊 <b>قیمت لحظه‌ای {len(COINS)} ارز دیجیتال برتر (دلار)</b>\n\n"
-
-    for coin_id, info in COINS.items():
-        if coin_id in data:
-            item = data[coin_id]
-            try:
-                price = float(item['price_usd']) if item['price_usd'] else 0.0
-                change = float(item['percent_change_24h']) if item['percent_change_24h'] else 0.0
-                market_cap = float(item['market_cap_usd']) if item['market_cap_usd'] else 0.0
-            except Exception:
-                price, change, market_cap = 0.0, 0.0, 0.0
-
-            if change > 0:
-                change_icon, sign = "🟢", "+"
-            elif change < 0:
-                change_icon, sign = "🔴", ""
-            else:
-                change_icon, sign = "⚪", ""
-
-            if price >= 1_000_000:
-                price_str = f"${price:,.0f}"
-            elif price >= 1:
-                price_str = f"${price:,.2f}"
-            else:
-                price_str = f"${price:,.4f}"
-
-            if market_cap >= 1_000_000_000:
-                mcap_str = f"${market_cap/1_000_000_000:.1f}B"
-            elif market_cap >= 1_000_000:
-                mcap_str = f"${market_cap/1_000_000:.0f}M"
-            else:
-                mcap_str = f"${market_cap:,.0f}"
-
-            message += (
-                f"<b>{info['sym']}</b> | {price_str}\n"
-                f"   تغییر ۲۴س: {change_icon} {sign}{change:.2f}%\n"
-                f"   مارکت‌کپ: {mcap_str}\n\n"
-            )
-        else:
-            message += f"<b>{info['sym']}</b> | دریافت ناموفق\n\n"
-
-    message += "➖➖➖➖➖➖➖➖\n"
-    if usd_rate > 0:
-        message += f"💵 <b>دلار/تتر</b> | {usd_rate:,.0f} تومان\n"
-        if last_toman_time:
-            rate_age = int(time.time() - last_toman_time)
-            message += f"🔎 <i>منبع: {safe_text(last_toman_source or 'نامشخص')} | سن نرخ: {rate_age} ثانیه</i>\n"
-        if not last_toman_time or time.time() - last_toman_time > CACHE_DURATION:
-            message += "⚠️ <i>دریافت نرخ تازه ناموفق بود؛ نرخ قبلی نمایش داده شده است.</i>\n"
-    else:
-        message += "💵 <b>دلار آمریکا</b> | ❌ دریافت ناموفق\n"
-
-    message += "🥇 <b>طلای ۱۸ عیار (گرم)</b> | \n"
-    message += "➖➖➖➖➖➖➖➖\n\n"
-    time_str = (
-        datetime.fromtimestamp(last_fetch_time).strftime('%H:%M:%S')
-        if last_fetch_time > 0 else "نامشخص"
-    )
-    message += f"🕒 <i>آخرین بروزرسانی: {time_str}</i>\n"
-    message += "🌐 <i>قیمت ارزهای دیجیتال: CoinLore | نرخ دلار: NerkhAra، Wallex، Nobitex (به‌ترتیب اولویت)</i>"
-
-    if BOT_USERNAME:
-        message += (
-            f"\n\n👉 <a href='https://t.me/{BOT_USERNAME}'>"
-            f"<b>ورود به ربات</b></a>"
-        )
-
-    return message
-
-
-# =====================================================
-# کیبوردها
-# =====================================================
-
-def colored_button(text, *args, **kwargs):
-    """ساخت دکمه شیشه‌ای رنگی؛ در صورت پشتیبانی نسخه کتابخانه."""
-    label = str(text)
-    if any(word in label for word in ("تأیید", "عضو شدم", "ارتباط با فروشنده", "ثبت")):
-        style = "success"
-    elif any(word in label for word in ("رد", "حذف", "برداشتن", "انصراف", "لغو")):
-        style = "danger"
-    else:
-        style = "primary"
-    try:
-        parameters = inspect.signature(types.InlineKeyboardButton.__init__).parameters
-        supports_style = "style" in parameters or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
-        )
-    except (TypeError, ValueError):
-        supports_style = False
-    if supports_style and "style" not in kwargs:
-        kwargs["style"] = style
-    try:
-        return types.InlineKeyboardButton(text, *args, **kwargs)
-    except (TypeError, ValueError):
-        kwargs.pop("style", None)
-        return types.InlineKeyboardButton(text, *args, **kwargs)
-
-
-_MENU_CALLBACK_TEXT = {}
-
-
-def _inline_text_panel(rows):
-    """ساخت دکمه‌های شیشه‌ای زیر پیام با شناسه کوتاه callback."""
-    markup = types.InlineKeyboardMarkup(row_width=2)
-    for row in rows:
-        buttons = []
-        for label in row:
-            callback_key = str(len(_MENU_CALLBACK_TEXT))
-            _MENU_CALLBACK_TEXT[callback_key] = label
-            buttons.append(colored_button(
-                label, callback_data="menu:" + callback_key
-            ))
-        markup.row(*buttons)
-    return markup
-
-
-def reply_main_panel(user_id):
-    rows = [
-        ["💰 قیمت لحظه‌ای", "🔄 به‌روزرسانی"],
-        ["👤 حساب کاربری من", "🏪 فروشگاه تستون"],
-        ["🎁 جایزه", "📊 Market Index"],
-        ["📜 قوانین", "📖 راهنما"],
-        ["📞 پشتیبانی"],
-        ["📢 تبلیغات"],
-        ["🔥💱 تبدیل لحظه‌ای به تومان 💱🔥"]
-    ]
-    if str(user_id) == str(ADMIN_USER_ID):
-        rows.append(["📣 ارسال پیام همگانی", "📊 آمار کاربران"])
-    return _inline_text_panel(rows)
-
-
-def reply_shop_panel():
-    return _inline_text_panel([
-        ["🪙 فروشگاه ارز", "🎁 فروشگاه NFT"],
-        ["🔙 برگشت به منو"]
-    ])
-
-
-def reply_currency_shop_panel():
-    return _inline_text_panel([
-        ["💰 فروش ارز", "🛒 خرید ارز"],
-        ["📋 لیست آگهی‌های ارز", "📂 آگهی‌های ارز من"],
-        ["⭐ خرید اشتراک پین (20 استارز)"],
-        ["🔙 برگشت به فروشگاه"]
-    ])
-
-
-def reply_nft_shop_panel():
-    return _inline_text_panel([
-        ["➕ فروش NFT"],
-        ["🖼 لیست آگهی‌های NFT", "📂 آگهی‌های NFT من"],
-        ["⭐ خرید اشتراک پین (20 استارز)"],
-        ["🔙 برگشت به فروشگاه"]
-    ])
-
-
-def reply_cancel_panel():
-    return _inline_text_panel([["🔙 انصراف و بازگشت"]])
-
-
-def inline_convert_panel():
-    markup = types.InlineKeyboardMarkup(row_width=2)
-    for coin_id, info in COINS.items():
-        markup.add(colored_button(
-            f"{info['fa']} ({info['sym']})",
-            callback_data=f"conv_{coin_id}"
-        ))
-    markup.add(colored_button(
-        "دلار آمریکا (USD)",
-        callback_data="conv_usd"
-    ))
-    markup.add(colored_button(
-        "🔙 برگشت",
-        callback_data="back_to_main_inline"
-    ))
-    return markup
-
-
-# =====================================================
-# پرداخت اشتراک پین با تلگرام استارز
-# =====================================================
-
-@bot.pre_checkout_query_handler(func=lambda query: True)
-def checkout(pre_checkout_query):
-    bot.answer_pre_checkout_query(
-        pre_checkout_query.id,
-        ok=True,
-        error_message="پرداخت با خطا مواجه شد."
-    )
-
-
-@bot.message_handler(content_types=['successful_payment'])
-def got_payment(message):
-    user_id_str = str(message.from_user.id)
-    payment = message.successful_payment
-    expiry = time.time() + (30 * 24 * 60 * 60)
-    users_col.update_one(
-        {"user_id": user_id_str},
-        {"$set": {"sub_expiry": expiry}},
-        upsert=True
-    )
-    bot.reply_to(
-        message,
-        "🎉 <b>تبریک!</b>\n\nاشتراک پین شما برای ۳۰ روز فعال شد. آگهی‌های ارز و NFT شما با فعال بودن اشتراک، در ابتدای فهرست نمایش داده می‌شوند.",
-        parse_mode="HTML",
-        reply_markup=reply_shop_panel()
-    )
-
-
-# =====================================================
-# شروع و عضویت کانال
-# =====================================================
-
-@bot.message_handler(commands=['start', 'menu'])
-def start(message):
-    user_id = message.from_user.id
-    user_id_str = str(user_id)
-    user = users_col.find_one({"user_id": user_id_str})
-
-    if not user:
-        new_user = {
-            "user_id": user_id_str,
-            "first_name": message.from_user.first_name,
-            "username": message.from_user.username,
-            "invites": 0,
-            "invited_by": None,
-            "sub_expiry": 0
-        }
-        args = (message.text or "").split()
-        if len(args) > 1:
-            referrer_id = args[1]
-            if referrer_id != user_id_str:
-                ref_user = users_col.find_one({"user_id": referrer_id})
-                if ref_user:
-                    new_user["invited_by"] = referrer_id
-                    users_col.update_one(
-                        {"user_id": referrer_id},
-                        {"$inc": {"invites": 1}}
-                    )
-                    if (ref_user.get("invites", 0) + 1) % 5 == 0:
-                        token_link = "TOKEN-" + ''.join(
-                            random.choices(string.ascii_uppercase + string.digits, k=6)
-                        )
-                        db['tokens'].insert_one({
-                            "owner": referrer_id,
-                            "token": token_link,
-                            "used": False
-                        })
-                        try:
-                            bot.send_message(
-                                int(referrer_id),
-                                f"🎉 <b>تبریک!</b>\n\nشما ۵ نفر را دعوت کردید.\n🎁 توکن تبلیغات رایگان شما:\n<code>{token_link}</code>\n\nبرای استفاده به پشتیبانی <b>@{ADMIN_USERNAME}</b> پیام دهید.",
-                                parse_mode="HTML"
-                            )
-                        except Exception:
-                            pass
-        users_col.insert_one(new_user)
-
-    if not is_user_member(user_id):
-        send_join_warning(message.chat.id)
+def process_referral(user_id, user, gw, referrer_id):
+    giveaway_id = str(gw['_id'])
+    referrer = participants_col.find_one({"giveaway_id": giveaway_id, "user_id": str(referrer_id)})
+    if not referrer:
+        add_participant(user_id, user, gw)
         return
-
-    welcome_caption = (
-        f"سلام {safe_text(message.from_user.first_name)} عزیز! 👋\n\n"
-        "به دنیای <b>تستون</b> خوش آمدی! 🚀\n"
-        "از منوی پایین صفحه استفاده کن:"
-    )
-    try:
-        bot.send_photo(
-            chat_id=message.chat.id,
-            photo=WELCOME_IMAGE_URL,
-            caption=welcome_caption,
-            parse_mode="HTML",
-            reply_markup=reply_main_panel(user_id)
+    added = add_participant(user_id, user, gw, referred_by=str(referrer_id))
+    if added:
+        participants_col.update_one(
+            {"giveaway_id": giveaway_id, "user_id": str(referrer_id)},
+            {"$inc": {"tickets": 1}}
         )
-    except Exception:
-        bot.send_message(
-            message.chat.id,
-            welcome_caption,
-            parse_mode="HTML",
-            reply_markup=reply_main_panel(user_id)
-        )
+        giveaways_col.update_one({"_id": gw['_id']}, {"$inc": {"total_tickets": 1}})
+        try:
+            bot.send_message(
+                int(referrer_id),
+                f"🎉 <b>یک نفر با لینک شما وارد قرعه‌کشی شد!</b>\n\n"
+                f"👤 {safe_text(user.first_name)}\n"
+                f"🎫 <b>+1 تیکت</b> به شما اضافه شد.",
+                parse_mode="HTML"
+            )
+        except Exception as e:
+            print(f"Notify referrer error: {e}")
 
 
-# =====================================================
-# کال‌بک‌ها
-# =====================================================
-
-@bot.callback_query_handler(func=lambda call: True)
-def callback(call):
-    global last_fetch_time, last_toman_time
+@bot.callback_query_handler(func=lambda c: True)
+def handle_callback(call):
     user_id = call.from_user.id
-    user_id_str = str(user_id)
-
-    if call.data.startswith("menu:"):
-        callback_key = call.data.split(":", 1)[1]
-        selected_text = _MENU_CALLBACK_TEXT.get(callback_key)
-        if selected_text is None:
-            bot.answer_callback_query(call.id, "این دکمه منقضی شده؛ منو را دوباره باز کنید.")
-            return
-        admin_only_buttons = {
-            "📣 ارسال پیام همگانی",
-            "📊 آمار کاربران",
-        }
-        if selected_text in admin_only_buttons and str(user_id) != str(ADMIN_USER_ID):
-            bot.answer_callback_query(call.id, "⛔ این گزینه فقط برای مدیریت کانال فعال است.", show_alert=True)
-            return
+    data = call.data
+    
+    if data == "cancel_wizard" or data == "cancel_join":
+        clear_state(user_id)
+        bot.answer_callback_query(call.id, "لغو شد")
         try:
-            bot.answer_callback_query(call.id)
+            bot.delete_message(call.message.chat.id, call.message.message_id)
         except Exception:
             pass
-        synthetic_message = SimpleNamespace(
-            from_user=call.from_user,
-            chat=call.message.chat,
-            message_id=call.message.message_id,
-            text=selected_text
-        )
-        fallback(synthetic_message)
+        bot.send_message(user_id, "❌ عملیات لغو شد.", reply_markup=main_menu(user_id))
         return
-
-    if call.data == "check_join":
-        if is_user_member(user_id):
-            try:
-                bot.delete_message(call.message.chat.id, call.message.message_id)
-            except Exception:
-                pass
-            # call.message.from_user شناسه ربات است؛ کاربر واقعی call.from_user است.
-            welcome_caption = (
-                f"سلام {safe_text(call.from_user.first_name)} عزیز! 👋\n\n"
-                "به دنیای <b>تستون</b> خوش آمدی! 🚀\n"
-                "از منوی پایین صفحه استفاده کن:"
-            )
-            try:
-                bot.send_photo(
-                    chat_id=call.message.chat.id,
-                    photo=WELCOME_IMAGE_URL,
-                    caption=welcome_caption,
-                    parse_mode="HTML",
-                    reply_markup=reply_main_panel(user_id)
-                )
-            except Exception:
-                bot.send_message(
-                    call.message.chat.id,
-                    welcome_caption,
-                    parse_mode="HTML",
-                    reply_markup=reply_main_panel(user_id)
-                )
+    
+    if data == "recheck_membership":
+        state = get_state(user_id)
+        if not state or not state.get('join_giveaway_id'):
+            bot.answer_callback_query(call.id, "لطفاً از کانال روی دکمه شرکت بزنید", show_alert=True)
+            return
+        giveaway_id = state['join_giveaway_id']
+        try:
+            gw = giveaways_col.find_one({"_id": ObjectId(giveaway_id)})
+        except Exception:
+            gw = None
+        if not gw:
+            bot.answer_callback_query(call.id, "قرعه‌کشی یافت نشد", show_alert=True)
+            clear_state(user_id)
+            return
+        if gw.get('status') != 'active' or gw.get('ends_at', 0) < time.time():
+            bot.answer_callback_query(call.id, "این قرعه‌کشی به پایان رسیده", show_alert=True)
+            clear_state(user_id)
+            return
+        ok, failed = check_membership(user_id, gw.get('required_channels', []))
+        if not ok:
+            bot.answer_callback_query(call.id, f"❌ هنوز عضو نشده‌اید در: {', '.join(failed)}", show_alert=True)
+            return
+        referred_by = state.get('referred_by')
+        clear_state(user_id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        if referred_by:
+            process_referral(user_id, call.from_user, gw, referred_by)
         else:
-            bot.answer_callback_query(
-                call.id, "❌ شما هنوز عضو نشده‌اید!", show_alert=True
-            )
+            add_participant(user_id, call.from_user, gw)
+        bot.answer_callback_query(call.id, "✅ تایید شد")
         return
-
-    if not is_user_member(user_id):
-        bot.answer_callback_query(
-            call.id, "⚠️ ابتدا در کانال عضو شوید.", show_alert=True
+    
+    if data.startswith("pt_"):
+        prize_type = data[3:]
+        state = get_state(user_id)
+        if not state or state.get('state') != 'create_prize_type':
+            bot.answer_callback_query(call.id, "این مرحله منقضی شده")
+            return
+        state['prize_type'] = prize_type
+        state['state'] = 'create_prize_text'
+        bot.edit_message_text(
+            f"✅ نوع جایزه: {get_prize_emoji(prize_type)} {get_prize_label(prize_type)}\n\n"
+            f"📝 <b>جایزه و توضیحات را بنویسید:</b>\n"
+            f"مثال: <code>1 عدد تون - قابل قبول در Fragment</code>",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            parse_mode="HTML"
+        )
+        bot.answer_callback_query(call.id)
+        return
+    
+    if data.startswith("dur_"):
+        val = data[4:]
+        state = get_state(user_id)
+        if not state or state.get('state') != 'create_duration':
+            bot.answer_callback_query(call.id, "این مرحله منقضی شده")
+            return
+        if val == "custom":
+            state['state'] = 'create_duration_custom'
+            bot.edit_message_text(
+                "⏰ <b>مدت زمان دلخواه را بنویسید:</b>\n"
+                "مثال: <code>2 روز</code> یا <code>5 ساعت</code>",
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                parse_mode="HTML"
+            )
+            bot.answer_callback_query(call.id)
+            return
+        state['duration_seconds'] = int(val)
+        state['state'] = 'create_channels'
+        bot.edit_message_text(
+            f"⏰ مدت زمان: <b>{format_time_left(int(val))}</b>\n\n"
+            "📢 <b>کانال‌های جوین اجباری (اختیاری):</b>\n"
+            "با فاصله یا کاما جدا کنید.\n"
+            "مثال: <code>@ch1 @ch2</code>\n\n"
+            "یا /skip بزنید تا جوین اجباری نداشته باشید.",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            parse_mode="HTML"
+        )
+        bot.answer_callback_query(call.id)
+        return
+    
+    if data.startswith("mt_"):
+        val = int(data[3:])
+        state = get_state(user_id)
+        if not state or state.get('state') != 'create_min_tickets':
+            bot.answer_callback_query(call.id, "این مرحله منقضی شده")
+            return
+        state['min_tickets'] = val
+        state['state'] = 'create_winners'
+        bot.edit_message_text(
+            f"🎫 حداقل تیکت: <b>{val}</b>\n\n"
+            "🏆 <b>تعداد برنده‌ها:</b>",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            parse_mode="HTML",
+            reply_markup=winners_menu()
+        )
+        bot.answer_callback_query(call.id)
+        return
+    
+    if data.startswith("wn_"):
+        val = int(data[3:])
+        state = get_state(user_id)
+        if not state or state.get('state') != 'create_winners':
+            bot.answer_callback_query(call.id, "این مرحله منقضی شده")
+            return
+        state['num_winners'] = val
+        state['state'] = 'create_confirm'
+        emoji = get_prize_emoji(state['prize_type'])
+        label = get_prize_label(state['prize_type'])
+        channels_str = "، ".join(state.get('required_channels', [])) or "ندارد"
+        confirm_text = (
+            f"📋 <b>تایید اطلاعات قرعه‌کشی</b>\n\n"
+            f"📢 <b>کانال:</b> {safe_text(state['channel'])}\n"
+            f"{emoji} <b>نوع جایزه:</b> {safe_text(label)}\n"
+            f"📝 <b>جایزه:</b> {safe_text(state['prize_text'])}\n"
+            f"⏰ <b>مدت زمان:</b> {format_time_left(state['duration_seconds'])}\n"
+            f"📢 <b>جوین اجباری:</b> {safe_text(channels_str)}\n"
+            f"🎫 <b>حداقل تیکت:</b> {state['min_tickets']}\n"
+            f"🏆 <b>تعداد برنده:</b> {state['num_winners']}\n\n"
+            f"تایید می‌کنید؟"
+        )
+        bot.edit_message_text(
+            confirm_text,
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            parse_mode="HTML",
+            reply_markup=confirm_menu()
+        )
+        bot.answer_callback_query(call.id)
+        return
+    
+    if data == "confirm_wizard":
+        state = get_state(user_id)
+        if not state or state.get('state') != 'create_confirm':
+            bot.answer_callback_query(call.id, "این مرحله منقضی شده")
+            return
+        bot.edit_message_text(
+            "⏳ در حال ایجاد قرعه‌کشی...",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id
+        )
+        gw_data = {
+            "owner_id": str(user_id),
+            "channel": state['channel'],
+            "prize_type": state['prize_type'],
+            "prize_text": state['prize_text'],
+            "duration_seconds": state['duration_seconds'],
+            "required_channels": state.get('required_channels', []),
+            "min_tickets": state['min_tickets'],
+            "num_winners": state['num_winners'],
+            "status": "active",
+            "created_at": time.time(),
+            "ends_at": time.time() + state['duration_seconds'],
+            "total_tickets": 0,
+            "winners": []
+        }
+        result = giveaways_col.insert_one(gw_data)
+        gw_id = result.inserted_id
+        gw_data['_id'] = gw_id
+        ok, message_id, error = post_giveaway_to_channel(gw_data)
+        if not ok:
+            bot.edit_message_text(
+                f"❌ خطا در ارسال به کانال:\n<code>{safe_text(error)}</code>\n\n"
+                "مطمئن شوید ربات در کانال ادمین است.",
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                parse_mode="HTML"
+            )
+            giveaways_col.delete_one({"_id": gw_id})
+            clear_state(user_id)
+            return
+        giveaways_col.update_one({"_id": gw_id}, {"$set": {"channel_message_id": message_id}})
+        clear_state(user_id)
+        success_text = (
+            f"✅ <b>قرعه‌کشی با موفقیت ایجاد شد!</b>\n\n"
+            f"📍 به کانال {safe_text(state['channel'])} ارسال شد.\n\n"
+            f"⏰ پایان: {format_time_left(state['duration_seconds'])} دیگر\n\n"
+            f"می‌توانید از بخش «قرعه‌کشی‌های من» مدیریت کنید."
+        )
+        bot.edit_message_text(
+            success_text,
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            parse_mode="HTML"
+        )
+        bot.send_message(user_id, "🎁 منوی اصلی:", reply_markup=main_menu(user_id))
+        bot.answer_callback_query(call.id, "✅ ایجاد شد")
+        return
+    
+    if data.startswith("del_gw_"):
+        gw_id = data[7:]
+        try:
+            gw = giveaways_col.find_one({"_id": ObjectId(gw_id)})
+        except Exception:
+            gw = None
+        if not gw:
+            bot.answer_callback_query(call.id, "یافت نشد")
+            return
+        if gw.get('owner_id') != str(user_id) and str(user_id) != str(ADMIN_USER_ID):
+            bot.answer_callback_query(call.id, "دسترسی ندارید", show_alert=True)
+            return
+        giveaways_col.update_one({"_id": gw['_id']}, {"$set": {"status": "cancelled"}})
+        gw_updated = giveaways_col.find_one({"_id": gw['_id']})
+        update_giveaway_post(gw_updated)
+        bot.answer_callback_query(call.id, "لغو شد", show_alert=True)
+        bot.edit_message_text(
+            "❌ قرعه‌کشی لغو شد.",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id
         )
         return
-
-    try:
-        if call.data == "back_to_main_inline":
-            try:
-                bot.delete_message(call.message.chat.id, call.message.message_id)
-            except Exception:
-                pass
-            bot.send_message(
-                call.message.chat.id,
-                "📋 منوی اصلی:",
-                reply_markup=reply_main_panel(user_id)
-            )
-
-        elif call.data.startswith(("approve_ad_", "reject_ad_", "approve_nft_", "reject_nft_")):
-            if str(user_id) != str(ADMIN_USER_ID):
-                bot.answer_callback_query(call.id, "دسترسی ندارید.", show_alert=True)
-                return
-
-            action, kind, ad_id = call.data.split("_", 2)
-            ad = shop_col.find_one({"_id": ObjectId(ad_id)})
-            if not ad:
-                bot.answer_callback_query(call.id, "آگهی پیدا نشد.", show_alert=True)
-                return
-
-            status = "approved" if action == "approve" else "rejected"
-            shop_col.update_one(
-                {"_id": ObjectId(ad_id)},
-                {"$set": {"status": status}}
-            )
-            bot.edit_message_text(
-                "✅ آگهی تأیید شد." if status == "approved" else "❌ آگهی رد شد.",
-                chat_id=call.message.chat.id,
-                message_id=call.message.message_id
-            )
-            try:
-                if status == "approved":
-                    notice = "✅ آگهی شما تأیید و در فروشگاه منتشر شد."
-                else:
-                    notice = "❌ آگهی شما توسط مدیریت تأیید نشد."
-                bot.send_message(
-                    int(ad["user_id"]),
-                    notice,
-                    reply_markup=reply_nft_shop_panel() if ad.get("category") == "nft" else reply_currency_shop_panel()
-                )
-            except Exception:
-                pass
-
-        elif call.data.startswith("del_ad_") or call.data.startswith("del_nft_"):
-            ad_id = call.data.split("_", 2)[2]
-            ad = shop_col.find_one({"_id": ObjectId(ad_id)})
-            if ad:
-                if ad.get("user_id") == user_id_str or str(user_id) == str(ADMIN_USER_ID):
-                    shop_col.delete_one({"_id": ObjectId(ad_id)})
-                    bot.answer_callback_query(
-                        call.id, "✅ آگهی با موفقیت حذف شد.", show_alert=True
-                    )
-                    try:
-                        bot.delete_message(call.message.chat.id, call.message.message_id)
-                    except Exception:
-                        pass
-                else:
-                    bot.answer_callback_query(
-                        call.id, "❌ دسترسی ندارید.", show_alert=True
-                    )
-
-        elif call.data.startswith("contact_nft_"):
-            ad_id = call.data.split("_", 2)[2]
-            ad = shop_col.find_one({
-                "_id": ObjectId(ad_id),
-                "category": "nft",
-                "status": "approved"
-            })
-            if not ad:
-                bot.answer_callback_query(call.id, "این آگهی دیگر در دسترس نیست.", show_alert=True)
-                return
-            seller_id = str(ad.get("user_id"))
-            if seller_id == user_id_str:
-                bot.answer_callback_query(call.id, "این آگهی متعلق به شماست.", show_alert=True)
-                return
-            buyer_username = call.from_user.username
-            seller_username = ad.get("username") or ""
-            bot.send_message(
-                int(seller_id),
-                "📩 <b>یک خریدار به آگهی NFT شما علاقه‌مند شده است.</b>\n"
-                f"نام کاربری خریدار: @{safe_text(buyer_username or 'ندارد')}\n"
-                f"آگهی: <b>{safe_text(ad.get('name', 'NFT'))}</b>\n"
-                "برای ادامه، از طریق تلگرام با خریدار ارتباط بگیرید.",
-                parse_mode="HTML"
-            )
-            seller_contact = f"@{seller_username}" if seller_username else f"شناسه تلگرام: <code>{seller_id}</code>"
-            bot.send_message(
-                call.message.chat.id,
-                "📨 درخواست ارتباط برای فروشنده ارسال شد.\n"
-                f"راه ارتباطی فروشنده: {seller_contact}\n\n"
-                "⚠️ پرداخت و انتقال NFT خارج از ربات و مستقیماً بین خریدار و فروشنده انجام می‌شود.",
-                parse_mode="HTML"
-            )
-            bot.answer_callback_query(call.id, "درخواست ارتباط ارسال شد.")
-
-    except Exception as e:
-        print(f"Callback Error: {e}")
+    
+    if data.startswith("end_gw_"):
+        gw_id = data[7:]
         try:
-            bot.answer_callback_query(call.id, "خطایی رخ داد. دوباره تلاش کنید.")
+            gw = giveaways_col.find_one({"_id": ObjectId(gw_id)})
         except Exception:
-            pass
+            gw = None
+        if not gw:
+            bot.answer_callback_query(call.id, "یافت نشد")
+            return
+        if gw.get('owner_id') != str(user_id) and str(user_id) != str(ADMIN_USER_ID):
+            bot.answer_callback_query(call.id, "دسترسی ندارید", show_alert=True)
+            return
+        giveaways_col.update_one({"_id": gw['_id']}, {"$set": {"ends_at": time.time()}})
+        bot.answer_callback_query(call.id, "پایان زودهنگام اعمال شد", show_alert=True)
+        bot.edit_message_text(
+            "⏰ پایان زودهنگام اعمال شد. برنده به زودی انتخاب می‌شود...",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id
+        )
+        return
+    
+    bot.answer_callback_query(call.id)
 
-
-# =====================================================
-# پیام‌های اصلی و منوها
-# =====================================================
 
 @bot.message_handler(func=lambda m: True)
-def fallback(message):
+def handle_message(message):
     user_id = message.from_user.id
-    user_id_str = str(user_id)
-    text = message.text or ""
-
-    if text == "/cancel" or text == "🔙 انصراف و بازگشت":
-        user_states.pop(user_id, None)
-        bot.reply_to(
-            message,
-            "❌ عملیات لغو شد.",
-            reply_markup=reply_main_panel(user_id)
-        )
+    text = (message.text or "").strip()
+    save_user(message.from_user)
+    
+    if text == "❌ لغو":
+        clear_state(user_id)
+        bot.send_message(user_id, "❌ عملیات لغو شد.", reply_markup=main_menu(user_id))
         return
-
-    if not is_user_member(user_id):
-        send_join_warning(message.chat.id)
-        return
-
-    state_data = user_states.get(user_id)
-
-    if isinstance(state_data, dict):
-        state = state_data.get("state")
-
-        if state == "shop_coin":
-            state_data["coin"] = text.upper()
-            state_data["state"] = "shop_amount"
-            bot.reply_to(message, "مقدار مورد نظر را وارد کنید:", reply_markup=reply_cancel_panel())
-            return
-
-        elif state == "shop_amount":
-            state_data["amount"] = text
-            state_data["state"] = "shop_price"
-            bot.reply_to(message, "قیمت پیشنهادی (تومان) برای هر واحد چقدر است؟", reply_markup=reply_cancel_panel())
-            return
-
-        elif state == "shop_price":
-            state_data["price"] = text
-            state_data["state"] = "shop_desc"
-            bot.reply_to(message, "یک توضیح کوتاه (مثلاً روش پرداخت و شرایط) بنویسید:", reply_markup=reply_cancel_panel())
-            return
-
-        elif state == "shop_desc":
-            ad_data = dict(state_data)
-            ad_data.update({
-                "category": "crypto",
-                "desc": text,
-                "user_id": user_id_str,
-                "username": message.from_user.username or "ندارد",
-                "status": "pending",
-                "date": datetime.now(),
-                "is_pinned": user_has_pin(user_id_str)
-            })
-            ad_data.pop("state", None)
-            result = shop_col.insert_one(ad_data)
-            ad_id = str(result.inserted_id)
-            type_fa = "فروش" if ad_data.get("type") == "sell" else "خرید"
-            admin_msg = (
-                f"📝 <b>آگهی جدید ارز (در انتظار تأیید)</b>\n\n"
-                f"نوع: {type_fa}\n"
-                f"دارایی: {safe_text(ad_data.get('coin'))}\n"
-                f"مقدار: {safe_text(ad_data.get('amount'))}\n"
-                f"قیمت: {safe_text(ad_data.get('price'))}\n"
-                f"توضیحات: {safe_text(ad_data.get('desc'))}\n"
-                f"یوزرنیم: @{safe_text(ad_data.get('username'))}\n"
-                f"📌 وضعیت پین: {'فعال' if ad_data['is_pinned'] else 'عادی'}"
-            )
-            markup = types.InlineKeyboardMarkup()
-            markup.add(
-                colored_button("✅ تأیید", callback_data=f"approve_ad_{ad_id}"),
-                colored_button("❌ رد", callback_data=f"reject_ad_{ad_id}")
-            )
-            bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup)
-            bot.reply_to(
-                message,
-                "✅ آگهی ارز شما ثبت شد و پس از بررسی مدیریت منتشر می‌شود.",
-                reply_markup=reply_currency_shop_panel()
-            )
-            user_states.pop(user_id, None)
-            return
-
-        elif state == "nft_link":
-            if not text.startswith("https://t.me/nft/"):
-                bot.reply_to(message, "❌ لطفاً لینک معتبر NFT تلگرام را ارسال کنید که با https://t.me/nft/ شروع شود.", reply_markup=reply_cancel_panel())
-                return
-            state_data["link"] = text
-            state_data["state"] = "nft_price"
-            bot.reply_to(message, "💰 قیمت NFT را وارد کنید (مثلاً 2 TON یا 50 USDT):", reply_markup=reply_cancel_panel())
-            return
-
-        elif state == "nft_price":
-            state_data["price"] = text
-            state_data["state"] = "nft_desc"
-            bot.reply_to(message, "📝 توضیحات کوتاه NFT را وارد کنید:", reply_markup=reply_cancel_panel())
-            return
-
-        elif state == "nft_desc":
-            ad_data = dict(state_data)
-            ad_data.update({
-                "category": "nft",
-                "desc": text,
-                "user_id": user_id_str,
-                "username": message.from_user.username or "ندارد",
-                "status": "pending",
-                "date": datetime.now(),
-                "is_pinned": user_has_pin(user_id_str)
-            })
-            ad_data.pop("state", None)
-            result = shop_col.insert_one(ad_data)
-            ad_id = str(result.inserted_id)
-            admin_msg = (
-                "🖼 <b>آگهی NFT جدید (در انتظار تأیید)</b>\n\n"
-                f"لینک: {safe_text(ad_data.get('link'))}\n"
-                f"قیمت: {safe_text(ad_data.get('price'))}\n"
-                f"توضیحات: {safe_text(ad_data.get('desc'))}\n"
-                f"فروشنده: @{safe_text(ad_data.get('username'))}\n"
-                f"📌 وضعیت پین: {'فعال' if ad_data['is_pinned'] else 'عادی'}"
-            )
-            markup = types.InlineKeyboardMarkup()
-            markup.add(
-                colored_button("✅ تأیید NFT", callback_data=f"approve_nft_{ad_id}"),
-                colored_button("❌ رد NFT", callback_data=f"reject_nft_{ad_id}")
-            )
-            bot.send_message(ADMIN_USER_ID, admin_msg, parse_mode="HTML", reply_markup=markup, disable_web_page_preview=False)
-            bot.reply_to(message, "✅ آگهی NFT شما ثبت شد و پس از بررسی مدیریت منتشر می‌شود.", reply_markup=reply_nft_shop_panel())
-            user_states.pop(user_id, None)
-            return
-
-        elif state == "convert":
-            coin_id = state_data["coin_id"]
-            try:
-                amount = float(text.replace(",", ""))
-                if amount <= 0:
-                    raise ValueError
-
-                usd_rate = get_toman_price()
-                if usd_rate <= 0:
-                    bot.reply_to(
-                        message,
-                        "❌ در حال حاضر دریافت نرخ دلار امکان‌پذیر نیست. لطفاً کمی بعد دوباره تلاش کنید.",
-                        reply_markup=reply_main_panel(user_id)
-                    )
-                    user_states.pop(user_id, None)
-                    return
-
-                if coin_id == "usd":
-                    total_toman = amount * usd_rate
-                    bot.reply_to(
-                        message,
-                        f"✅ <b>نتیجه تبدیل:</b>\n\n"
-                        f"💵 مقدار: <b>{amount:,.2f}</b> دلار\n"
-                        f"💶 نرخ دلار: <b>{usd_rate:,.0f} تومان</b>\n"
-                        f"➖➖➖➖➖➖➖➖\n"
-                        f"💰 معادل تومانی: <b>{total_toman:,.0f} تومان</b>",
-                        parse_mode="HTML",
-                        reply_markup=reply_main_panel(user_id)
-                    )
-                else:
-                    coin_info = COINS[coin_id]
-                    prices = get_crypto_prices()
-                    if coin_id in prices:
-                        coin_usd = float(prices[coin_id]['price_usd'])
-                        total_toman = amount * coin_usd * usd_rate
-                        bot.reply_to(
-                            message,
-                            f"✅ <b>نتیجه تبدیل:</b>\n\n"
-                            f"💎 مقدار: <b>{amount:,.4f}</b> {coin_info['fa']}\n"
-                            f"💵 قیمت دلاری: <b>${coin_usd:,.4f}</b>\n"
-                            f"💶 نرخ دلار: <b>{usd_rate:,.0f} تومان</b>\n"
-                            f"➖➖➖➖➖➖➖➖\n"
-                            f"💰 معادل تومانی: <b>{total_toman:,.0f} تومان</b>",
-                            parse_mode="HTML",
-                            reply_markup=reply_main_panel(user_id)
-                        )
-                    else:
-                        bot.reply_to(message, "⚠️ قیمت در دسترس نیست.", reply_markup=reply_main_panel(user_id))
-            except (ValueError, KeyError):
-                bot.reply_to(message, "❌ لطفاً یک عدد معتبر و مثبت وارد کنید.", reply_markup=reply_main_panel(user_id))
-            user_states.pop(user_id, None)
-            return
-
-    # حالت ارسال پیام همگانی مدیر
-    if user_states.get(user_id) == 'waiting_for_broadcast' and str(user_id) == str(ADMIN_USER_ID):
-        bot.reply_to(message, "⏳ در حال ارسال پیام... لطفاً صبر کنید.")
-        success = 0
-        failed = 0
-        for u in list(users_col.find({})):
-            try:
-                bot.copy_message(
-                    chat_id=int(u['user_id']),
-                    from_chat_id=message.chat.id,
-                    message_id=message.message_id
-                )
-                success += 1
-                time.sleep(0.08)
-            except Exception:
-                failed += 1
-        bot.reply_to(
-            message,
-            f"✅ <b>پایان ارسال!</b>\n\n📬 موفق: {success}\n🚫 ناموفق: {failed}",
-            parse_mode="HTML",
-            reply_markup=reply_main_panel(user_id)
-        )
-        user_states.pop(user_id, None)
-        return
-
-    # ----------------- دکمه‌های منوی اصلی -----------------
-
-    if text == "💰 قیمت لحظه‌ای":
-        bot.reply_to(
-            message, build_price_message(), parse_mode="HTML",
-            reply_markup=reply_main_panel(user_id), disable_web_page_preview=True
-        )
-
-    elif text == "🔄 به‌روزرسانی":
-        global last_fetch_time, last_toman_time
-        last_fetch_time = 0
-        last_toman_time = 0
-        get_toman_price(force_refresh=True)
-        bot.reply_to(
-            message, build_price_message(), parse_mode="HTML",
-            reply_markup=reply_main_panel(user_id), disable_web_page_preview=True
-        )
-
-    elif text == "🔥💱 تبدیل لحظه‌ای به تومان 💱🔥":
-        bot.reply_to(
-            message,
-            "💱 <b>مبدل لحظه‌ای</b>\n\nارز مورد نظر را انتخاب کنید:",
-            parse_mode="HTML",
-            reply_markup=inline_convert_panel()
-        )
-
-    elif text == "👤 حساب کاربری من":
-        user = users_col.find_one({"user_id": user_id_str})
-        invites = user.get("invites", 0) if user else 0
-        ads_count = shop_col.count_documents({"user_id": user_id_str})
-        sub_status = "✅ فعال" if user and user.get("sub_expiry", 0) > time.time() else "❌ غیرفعال"
-        profile_text = (
-            f"👤 <b>پروفایل کاربری شما</b>\n\n"
-            f"🆔 آیدی: <code>{user_id}</code>\n"
-            f"📛 نام: {safe_text(message.from_user.first_name)}\n"
-            f"🤝 دعوت‌ها: <b>{invites}</b> نفر\n"
-            f"📝 آگهی‌ها: <b>{ads_count}</b> عدد\n"
-            f"⭐ اشتراک پین: <b>{sub_status}</b>"
-        )
-        bot.reply_to(message, profile_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
-
-    # ----------------- فروشگاه اصلی -----------------
-
-    elif text == "🏪 فروشگاه تستون":
-        shop_text = (
-            "🏪 <b>به فروشگاه تستون خوش آمدید!</b>\n\n"
-            "در فروشگاه ارز می‌توانید آگهی خرید یا فروش دارایی‌های دیجیتال ثبت کنید. "
-            "در فروشگاه NFT نیز فروشندگان می‌توانند NFT خود را معرفی کنند و خریداران مستقیماً با فروشنده ارتباط بگیرند.\n\n"
-            "💡 پس از تأیید مدیریت، آگهی در فهرست مربوط به خودش نمایش داده می‌شود.\n\n"
-            "📌 <b>اشتراک پین:</b>\n"
-            "با خرید اشتراک ۳۰ روزه پین (۲۰ استارز تلگرام)، آگهی‌های ارز و NFT شما در ابتدای فهرست مربوطه نمایش داده می‌شوند.\n\n"
-            "از منوی زیر انتخاب کنید:"
-        )
-        bot.reply_to(message, shop_text, parse_mode="HTML", reply_markup=reply_shop_panel())
-
-    elif text == "🪙 فروشگاه ارز":
-        bot.reply_to(
-            message, "🪙 <b>فروشگاه ارز</b>\n\nیکی از گزینه‌های زیر را انتخاب کنید:",
-            parse_mode="HTML", reply_markup=reply_currency_shop_panel()
-        )
-
-    elif text == "🎁 فروشگاه NFT":
-        bot.reply_to(
-            message, "🎁 <b>فروشگاه NFT</b>\n\nبرای ثبت آگهی یا مشاهده NFTها یکی از گزینه‌ها را انتخاب کنید:",
-            parse_mode="HTML", reply_markup=reply_nft_shop_panel()
-        )
-
-    # ----------------- ثبت آگهی ارز -----------------
-
-    elif text == "💰 فروش ارز" or text == "🛒 خرید ارز":
-        ad_type = "sell" if text == "💰 فروش ارز" else "buy"
-        user_states[user_id] = {"state": "shop_coin", "type": ad_type}
-        bot.reply_to(
-            message,
-            "نام دارایی مورد نظر را بنویسید (مثلاً: USDT، BTC، TON):",
-            reply_markup=reply_cancel_panel()
-        )
-
-    # ----------------- ثبت آگهی NFT -----------------
-
-    elif text == "➕ فروش NFT":
-        user_states[user_id] = {"state": "nft_link"}
-        bot.reply_to(
-            message,
-            "🔗 لطفاً لینک NFT تلگرام خود را ارسال کنید (لینک باید با https://t.me/nft/ شروع شود):",
-            reply_markup=reply_cancel_panel()
-        )
-
-    # ----------------- خرید اشتراک پین -----------------
-
-    elif text == "⭐ خرید اشتراک پین (20 استارز)":
-        prices = [types.LabeledPrice(label="اشتراک پین یک ماهه", amount=20)]
-        bot.send_invoice(
-            chat_id=message.chat.id,
-            title="اشتراک پین فروشگاه",
-            description="اشتراک ۳۰ روزه برای نمایش آگهی‌های ارز و NFT در ابتدای فهرست.",
-            invoice_payload="pin_sub_payload",
-            provider_token="",
-            currency="XTR",
-            prices=prices
-        )
-
-    # ----------------- فهرست آگهی‌های ارز -----------------
-
-    elif text in ("📋 لیست آگهی‌های ارز", "📂 آگهی‌های ارز من"):
-        if text == "📂 آگهی‌های ارز من":
-            query = is_crypto_ad_query({"user_id": user_id_str})
-        else:
-            query = is_crypto_ad_query({"status": "approved"})
-
-        ads = list(
-            shop_col.find(query).sort([("is_pinned", -1), ("_id", -1)]).limit(15)
-        )
-        if not ads:
-            bot.reply_to(message, "📭 در حال حاضر آگهی ارزی وجود ندارد.", reply_markup=reply_currency_shop_panel())
-        else:
-            heading = "📂 <b>آگهی‌های ارز شما:</b>" if text == "📂 آگهی‌های ارز من" else "📋 <b>آگهی‌های فروشگاه ارز:</b>"
-            bot.reply_to(message, heading, parse_mode="HTML", reply_markup=reply_currency_shop_panel())
-            for ad in ads:
-                type_fa = "🟢 خرید" if ad.get("type") == "buy" else "🔴 فروش"
-                pin_tag = "📌 <b>[پین شده]</b>\n" if ad.get("is_pinned") else ""
-                ad_text = (
-                    f"{pin_tag}{type_fa} | <b>{safe_text(ad.get('coin'))}</b>\n"
-                    f"💰 مقدار: {safe_text(ad.get('amount'))} | قیمت: {safe_text(ad.get('price'))} تومان\n"
-                    f"📝 توضیحات: {safe_text(ad.get('desc'))}\n"
-                    f"👤 ثبت‌کننده: @{safe_text(ad.get('username', 'ندارد'))}"
-                )
-                markup = types.InlineKeyboardMarkup()
-                if ad.get("user_id") == user_id_str or str(user_id) == str(ADMIN_USER_ID):
-                    markup.add(colored_button(
-                        "🗑 برداشتن آگهی",
-                        callback_data=f"del_ad_{ad['_id']}"
-                    ))
-                bot.send_message(message.chat.id, ad_text, parse_mode="HTML", reply_markup=markup)
-
-    # ----------------- فهرست آگهی‌های NFT -----------------
-
-    elif text in ("🖼 لیست آگهی‌های NFT", "📂 آگهی‌های NFT من"):
-        query = {"category": "nft"}
-        if text == "📂 آگهی‌های NFT من":
-            query["user_id"] = user_id_str
-        else:
-            query["status"] = "approved"
-
-        ads = list(
-            shop_col.find(query).sort([("is_pinned", -1), ("_id", -1)]).limit(15)
-        )
-        if not ads:
-            bot.reply_to(message, "📭 در حال حاضر آگهی NFT وجود ندارد.", reply_markup=reply_nft_shop_panel())
-        else:
-            heading = "📂 <b>آگهی‌های NFT شما:</b>" if text == "📂 آگهی‌های NFT من" else "🖼 <b>فهرست آگهی‌های NFT:</b>"
-            bot.reply_to(message, heading, parse_mode="HTML", reply_markup=reply_nft_shop_panel())
-            for ad in ads:
-                pin_tag = "📌 <b>[پین شده]</b>\n" if ad.get("is_pinned") else ""
-                nft_text = (
-                    f"{pin_tag}🖼 <b>آگهی NFT</b>\n"
-                    f"💰 قیمت: {safe_text(ad.get('price'))}\n"
-                    f"📝 توضیحات: {safe_text(ad.get('desc'))}\n"
-                    f"👤 فروشنده: @{safe_text(ad.get('username', 'ندارد'))}\n\n"
-                    f"{safe_text(ad.get('link'))}"
-                )
-                markup = types.InlineKeyboardMarkup()
-                if ad.get("user_id") == user_id_str or str(user_id) == str(ADMIN_USER_ID):
-                    markup.add(colored_button("🗑 حذف آگهی", callback_data=f"del_nft_{ad['_id']}"))
-                elif ad.get("status") == "approved":
-                    markup.add(colored_button("📩 ارتباط با فروشنده", callback_data=f"contact_nft_{ad['_id']}"))
-                bot.send_message(
-                    message.chat.id, nft_text, parse_mode="HTML",
-                    reply_markup=markup, disable_web_page_preview=False
-                )
-
-    # ----------------- جایزه و دعوت دوستان -----------------
-
-    elif text == "🎁 جایزه":
-        user = users_col.find_one({"user_id": user_id_str})
-        invites = user.get("invites", 0) if user else 0
-        try:
-            bot_info_username = bot.get_me().username
-        except Exception:
-            bot_info_username = ""
-        ref_link = f"https://t.me/{bot_info_username}?start={user_id}"
-        to_next = 5 - (invites % 5) if invites % 5 != 0 else 5
-        ref_text = (
-            f"🎁 <b>دعوت از دوستان</b>\n\n"
-            f"👥 دعوت موفق: <b>{invites}</b>\n"
-            f"🎯 تا جایزه بعدی: <b>{to_next}</b> نفر\n\n"
-            f"با دعوت ۵ نفر، توکن تبلیغات رایگان بگیرید!\n\n"
-            f"🔗 <code>{safe_text(ref_link)}</code>"
-        )
-        bot.reply_to(message, ref_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
-
-    # ----------------- Market Index -----------------
-
-    elif text == "📊 Market Index":
-        try:
-            res = requests.get("https://api.alternative.me/fng/", timeout=5).json()
-            val = res['data'][0]['value']
-            classification = res['data'][0]['value_classification']
-            fa_class = {
-                "Extreme Fear": "ترس شدید",
-                "Fear": "ترس",
-                "Neutral": "خنثی",
-                "Greed": "طمع",
-                "Extreme Greed": "طمع شدید"
-            }.get(classification, classification)
-            bot.reply_to(
-                message,
-                f"📊 <b>Market Index</b>\n\nمقدار: <b>{val}</b> از ۱۰۰\nوضعیت: <b>{safe_text(fa_class)}</b>",
+    
+    state = get_state(user_id)
+    
+    if not state:
+        if text == "🎁 ساخت قرعه‌کشی":
+            user_states[user_id] = {"state": "create_channel"}
+            bot.send_message(
+                user_id,
+                "📢 <b>یوزرنیم کانال برگزاری را بنویسید:</b>\n\n"
+                "مثال: <code>@my_channel</code>\n\n"
+                "⚠️ ربات باید در این کانال <b>ادمین</b> باشد.",
                 parse_mode="HTML",
-                reply_markup=reply_main_panel(user_id)
+                reply_markup=types.ReplyKeyboardMarkup(resize_keyboard=True).add("❌ لغو")
             )
-        except Exception:
-            bot.reply_to(message, "❌ خطا در دریافت شاخص بازار", reply_markup=reply_main_panel(user_id))
-
-    # ----------------- قوانین -----------------
-
-    elif text == "📜 قوانین":
-        rules = (
-            "📜 <b>قوانین ربات تستون</b>\n\n"
-            "1- قیمت‌ها و اطلاعات بازار ممکن است با تأخیر یا خطا همراه باشند؛ پیش از هر تصمیم، اطلاعات را بررسی کنید. 🔁\n\n"
-            "2- مدیریت هیچ مسئولیتی در قبال توافق‌ها و معاملات کاربران ندارد. 🔴\n\n"
-            "3- در فروشگاه ارز و NFT، مسئولیت بررسی طرف معامله و توافق نهایی بر عهده خود کاربران است. 🚫\n\n"
-            "4- ربات واسطه پرداخت، نگهداری دارایی یا تضمین‌کننده انجام معامله NFT نیست؛ پرداخت و انتقال مستقیماً میان خریدار و فروشنده انجام می‌شود. ⚠️\n\n"
-            "5- پس از انجام معامله یا پایان اعتبار آگهی، آگهی خود را حذف کنید. 🗑\n\n"
-            "6- آگهی‌ها پیش از انتشار نیاز به تأیید مدیریت دارند. ✅\n\n"
-            "7- پیش از خرید NFT، اصالت، مالکیت، شبکه، لینک و آدرس مقصد را مستقل بررسی کنید."
-        )
-        bot.reply_to(message, rules, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
-
-    # ----------------- راهنما -----------------
-
-    elif text == "📖 راهنما":
-        guide_text = (
-            "📖 <b>راهنمای جامع ربات تستون</b>\n\n"
-            "🔹 <b>قیمت لحظه‌ای:</b> مشاهده قیمت ۱۱ ارز دیجیتال و نرخ دلار.\n\n"
-            "🔹 <b>تبدیل:</b> محاسبه ارزش تقریبی ارز دیجیتال یا دلار به تومان.\n\n"
-            "🔹 <b>فروشگاه ارز:</b> برای ثبت آگهی خرید یا فروش، گزینه مربوط را انتخاب کنید، دارایی، مقدار، قیمت و توضیحات را وارد کنید. آگهی پس از تأیید مدیریت نمایش داده می‌شود.\n\n"
-            "🔹 <b>فروشگاه NFT:</b> برای فروش NFT، لینک معتبر تلگرام که با https://t.me/nft/ شروع می‌شود، قیمت و توضیحات را ارسال کنید. پس از تأیید، آگهی در فهرست NFT قرار می‌گیرد و خریداران می‌توانند از طریق دکمه ارتباط با فروشنده با شما تماس بگیرند.\n\n"
-            "🔹 <b>خرید NFT با ارز دیجیتال:</b> آگهی را بررسی کنید و از طریق دکمه ارتباط با فروشنده، درباره شبکه، قیمت، اصالت و روش انتقال توافق کنید. پرداخت و انتقال NFT مستقیماً بین خریدار و فروشنده و خارج از ربات انجام می‌شود. پیش از پرداخت، مالکیت و جزئیات انتقال را بررسی کنید.\n\n"
-            "🔹 <b>اشتراک پین:</b> با پرداخت ۲۰ استارز تلگرام، اشتراک ۳۰ روزه فعال می‌شود و آگهی‌های ارز و NFT شما در ابتدای فهرست مربوطه قرار می‌گیرند.\n\n"
-            "🔹 <b>جایزه:</b> با دعوت از دوستان، پس از هر ۵ دعوت موفق، پاداش دعوت دریافت می‌کنید."
-        )
-        bot.reply_to(message, guide_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
-
-    # ----------------- پشتیبانی -----------------
-
-    elif text == "📞 پشتیبانی":
-        bot.reply_to(
-            message,
-            f"📞 <b>ارتباط با پشتیبانی</b>\n\nبرای ارتباط با پشتیبانی لطفاً با آیدی زیر ارتباط برقرار کنید:\n\n👤 @{ADMIN_USERNAME}",
+            return
+        if text == "📋 قرعه‌کشی‌های من":
+            handle_my_giveaways(message)
+            return
+        if text == "📖 راهنما":
+            handle_help(message)
+            return
+        if text == "📞 پشتیبانی":
+            bot.send_message(
+                user_id,
+                f"📞 <b>پشتیبانی</b>\n\n👤 @{ADMIN_USERNAME}",
+                parse_mode="HTML",
+                reply_markup=main_menu(user_id)
+            )
+            return
+        if text == "📊 آمار کلی" and str(user_id) == str(ADMIN_USER_ID):
+            handle_global_stats(message)
+            return
+        bot.send_message(user_id, "از منوی زیر استفاده کنید:", reply_markup=main_menu(user_id))
+        return
+    
+    state_name = state.get('state')
+    
+    if state_name == "create_channel":
+        channel = text
+        if not channel.startswith('@'):
+            channel = '@' + channel
+        ok, error = check_bot_is_admin(channel)
+        if not ok:
+            bot.send_message(
+                user_id,
+                f"❌ {error}\n\nلطفاً ربات را در کانال ادمین کنید و دوباره امتحان کنید.",
+                reply_markup=types.ReplyKeyboardMarkup(resize_keyboard=True).add("❌ لغو")
+            )
+            return
+        state['channel'] = channel
+        state['state'] = 'create_prize_type'
+        bot.send_message(
+            user_id,
+            f"✅ کانال <b>{safe_text(channel)}</b> تایید شد.\n\n"
+            "🎁 <b>نوع جایزه:</b>",
             parse_mode="HTML",
-            reply_markup=reply_main_panel(user_id)
+            reply_markup=prize_type_menu()
         )
-
-    elif text == "📢 تبلیغات":
-        bot.reply_to(
-            message,
-            "برای اسپانسری مجموعه با آیدی زیر ارتباط برقرار کنید .\n@SPIDER_FF1",
-            reply_markup=reply_main_panel(user_id)
-        )
-
-    # ----------------- بخش مدیریت -----------------
-
-    elif text == "📊 آمار کاربران" and str(user_id) == str(ADMIN_USER_ID):
-        eligible_users = []
-        for registered_user in users_col.find({}, {"user_id": 1, "invites": 1}):
-            try:
-                if is_user_member(int(registered_user.get("user_id"))):
-                    eligible_users.append(registered_user)
-            except Exception:
-                continue
-        total_users = len(eligible_users)
-        total_invites = sum(u.get("invites", 0) for u in eligible_users)
-        total_tokens = db['tokens'].count_documents({})
-        stats_text = (
-            f"📊 <b>آمار کاربران ربات</b>\n\n"
-            f"👥 کل کاربران: <b>{total_users}</b> نفر\n"
-            f"🤝 کل دعوت‌ها: <b>{total_invites}</b> نفر\n"
-            f"🎁 توکن‌های صادر شده: <b>{total_tokens}</b> عدد"
-        )
-        bot.reply_to(message, stats_text, parse_mode="HTML", reply_markup=reply_main_panel(user_id))
-
-    elif text == "📣 ارسال پیام همگانی" and str(user_id) == str(ADMIN_USER_ID):
-        user_states[user_id] = 'waiting_for_broadcast'
-        bot.reply_to(
-            message,
-            "📣 <b>ارسال پیام همگانی</b>\n\nلطفاً پیام خود را ارسال کنید.\n\n⚠️ برای انصراف دستور /cancel را بزنید.",
+        return
+    
+    if state_name == "create_prize_text":
+        if len(text) > 500:
+            bot.send_message(user_id, "❌ متن خیلی طولانی (حداکثر ۵۰۰ کاراکتر).")
+            return
+        state['prize_text'] = text
+        state['state'] = 'create_duration'
+        bot.send_message(
+            user_id,
+            f"📝 جایزه ثبت شد.\n\n⏰ <b>مدت زمان قرعه‌کشی:</b>",
             parse_mode="HTML",
-            reply_markup=reply_cancel_panel()
+            reply_markup=duration_menu()
         )
+        return
+    
+    if state_name == "create_duration_custom":
+        seconds = parse_duration(text)
+        if not seconds:
+            bot.send_message(
+                user_id,
+                "❌ زمان نامعتبر.\nمثال: <code>30 دقیقه</code>، <code>2 ساعت</code>، <code>1 روز</code>",
+                parse_mode="HTML"
+            )
+            return
+        state['duration_seconds'] = seconds
+        state['state'] = 'create_channels'
+        bot.send_message(
+            user_id,
+            f"⏰ مدت: <b>{format_time_left(seconds)}</b>\n\n"
+            "📢 <b>کانال‌های جوین اجباری (اختیاری):</b>\n"
+            "با فاصله یا کاما جدا کنید. مثال: <code>@ch1 @ch2</code>\n\n"
+            "یا /skip بزنید تا جوین اجباری نداشته باشید.",
+            parse_mode="HTML",
+            reply_markup=types.ReplyKeyboardMarkup(resize_keyboard=True).add("❌ لغو")
+        )
+        return
+    
+    if state_name == "create_channels":
+        if text == "/skip" or text.lower() == "skip":
+            state['required_channels'] = []
+        else:
+            channels = []
+            for part in text.replace(',', ' ').split():
+                part = part.strip()
+                if not part:
+                    continue
+                if not part.startswith('@'):
+                    part = '@' + part
+                channels.append(part)
+            state['required_channels'] = channels
+        state['state'] = 'create_min_tickets'
+        channels_str = "، ".join(state['required_channels']) or "ندارد"
+        bot.send_message(
+            user_id,
+            f"📢 جوین اجباری: {safe_text(channels_str)}\n\n"
+            "🎫 <b>حداقل تیکت برای شرکت:</b>",
+            parse_mode="HTML",
+            reply_markup=min_tickets_menu()
+        )
+        return
+    
+    clear_state(user_id)
+    bot.send_message(user_id, "منوی اصلی:", reply_markup=main_menu(user_id))
 
-    elif text == "🔙 برگشت به فروشگاه":
-        user_states.pop(user_id, None)
-        bot.reply_to(message, "🏪 انتخاب بخش فروشگاه:", reply_markup=reply_shop_panel())
 
-    elif text == "🔙 برگشت به منو":
-        user_states.pop(user_id, None)
-        bot.reply_to(message, "📋 منوی اصلی:", reply_markup=reply_main_panel(user_id))
+def handle_my_giveaways(message):
+    user_id = message.from_user.id
+    giveaways = list(giveaways_col.find({"owner_id": str(user_id)}).sort("created_at", -1).limit(10))
+    if not giveaways:
+        bot.send_message(
+            user_id,
+            "📭 شما هنوز قرعه‌کشی نساخته‌اید.\n\nاز «🎁 ساخت قرعه‌کشی» شروع کنید.",
+            reply_markup=main_menu(user_id)
+        )
+        return
+    for gw in giveaways:
+        participants_count = participants_col.count_documents({"giveaway_id": str(gw['_id'])})
+        total_tickets = gw.get('total_tickets', 0)
+        status_emoji = {"active": "🟢", "ended": "🔴", "cancelled": "❌"}.get(gw.get('status', 'active'), "❓")
+        time_left = gw.get('ends_at', 0) - time.time()
+        time_str = format_time_left(time_left) if time_left > 0 else "پایان یافته"
+        emoji = get_prize_emoji(gw['prize_type'])
+        text = (
+            f"{status_emoji} <b>قرعه‌کشی: {emoji} {safe_text(gw.get('prize_text', '')[:60])}</b>\n\n"
+            f"📢 کانال: {safe_text(gw['channel'])}\n"
+            f"⏰ زمان: {time_str}\n"
+            f"👥 شرکت‌کنندگان: {participants_count}\n"
+            f"🎫 مجموع تیکت‌ها: {total_tickets}\n"
+        )
+        markup = types.InlineKeyboardMarkup(row_width=2)
+        if gw.get('status') == 'active':
+            markup.add(
+                types.InlineKeyboardButton("⏰ پایان زودهنگام", callback_data=f"end_gw_{gw['_id']}"),
+                types.InlineKeyboardButton("❌ لغو", callback_data=f"del_gw_{gw['_id']}")
+            )
+        bot.send_message(user_id, text, parse_mode="HTML", reply_markup=markup if markup.keyboard else None)
+    bot.send_message(user_id, "📋 منوی اصلی:", reply_markup=main_menu(user_id))
 
 
-# =====================================================
-# اجرای ربات
-# =====================================================
+def handle_help(message):
+    text = (
+        "📖 <b>راهنمای ربات قرعه‌کشی تستون</b>\n\n"
+        "🔹 <b>ساخت قرعه‌کشی:</b>\n"
+        "از «🎁 ساخت قرعه‌کشی» استفاده کنید.\n\n"
+        "🔹 <b>شرکت در قرعه‌کشی:</b>\n"
+        "از کانال روی دکمه «🎯 شرکت در قرعه‌کشی» بزنید.\n\n"
+        "🔹 <b>تیکت بیشتر:</b>\n"
+        "با دعوت دوستان، هر نفر <b>+1 تیکت</b>.\n\n"
+        "🔹 <b>انتخاب برنده:</b>\n"
+        "تصادفی و بر اساس تعداد تیکت‌ها.\n\n"
+        "🔹 <b>اطلاع‌رسانی:</b>\n"
+        "برنده در کانال و چت خصوصی اعلام می‌شود.\n\n"
+        "⚠️ <b>نکته:</b> ربات فقط برنده را انتخاب می‌کند. تحویل جایزه با ادمین کانال است."
+    )
+    bot.send_message(message.from_user.id, text, parse_mode="HTML", reply_markup=main_menu(message.from_user.id))
+
+
+def handle_global_stats(message):
+    total_giveaways = giveaways_col.count_documents({})
+    active_giveaways = giveaways_col.count_documents({"status": "active"})
+    total_participants = participants_col.count_documents({})
+    total_tickets = sum(gw.get('total_tickets', 0) for gw in giveaways_col.find({}))
+    text = (
+        f"📊 <b>آمار کلی</b>\n\n"
+        f"🎁 کل قرعه‌کشی‌ها: <b>{total_giveaways}</b>\n"
+        f"🟢 فعال: <b>{active_giveaways}</b>\n"
+        f"👥 شرکت‌کنندگان: <b>{total_participants}</b>\n"
+        f"🎫 مجموع تیکت‌ها: <b>{total_tickets}</b>\n"
+    )
+    bot.send_message(message.from_user.id, text, parse_mode="HTML", reply_markup=main_menu(message.from_user.id))
+
 
 if __name__ == '__main__':
+    get_bot_username()
+    threading.Thread(target=giveaway_scheduler, daemon=True).start()
     keep_alive()
-    try:
-        bot.set_my_commands([
-            types.BotCommand("start", "🚀 شروع / راه‌اندازی ربات"),
-            types.BotCommand("menu", "📋 نمایش منوی اصلی")
-        ])
-        # نمایش فهرست فرمان‌ها از دکمه منوی تلگرام؛ در کلاینت‌های پشتیبانی‌شده.
-        try:
-            bot.set_chat_menu_button(menu_button=types.MenuButtonCommands())
-        except Exception as menu_error:
-            print(f"⚠️ تنظیم دکمه منوی فرمان‌ها انجام نشد: {menu_error}")
-    except Exception as command_error:
-        print(f"⚠️ ثبت فرمان‌های ربات انجام نشد: {command_error}")
-
-    print("✅ ربات با موفقیت روشن شد...")
+    print("✅ Giveaway bot started")
     bot.infinity_polling(skip_pending=True)
