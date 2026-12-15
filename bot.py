@@ -35,12 +35,62 @@ try:
     giveaways_col = db['giveaways']
     participants_col = db['giveaway_participants']
     users_col = db['giveaway_users']
+    settings_col = db['bot_settings']
     print("✅ MongoDB connected")
 except Exception as e:
     raise RuntimeError(f"MongoDB error: {e}")
 
 BOT_USERNAME = ""
 user_states = {}
+_mode_cache = {"value": None, "time": 0}
+_MODE_CACHE_TTL = 5
+
+
+def get_admin_only_mode():
+    """خواندن حالت تست از دیتابیس با کش ۵ ثانیه‌ای."""
+    now = time.time()
+    if _mode_cache["value"] is not None and now - _mode_cache["time"] < _MODE_CACHE_TTL:
+        return _mode_cache["value"]
+    try:
+        doc = settings_col.find_one({"_id": "admin_only_mode"})
+        value = bool(doc.get("value", True)) if doc else True
+    except Exception:
+        value = True
+    _mode_cache["value"] = value
+    _mode_cache["time"] = now
+    return value
+
+
+def set_admin_only_mode(value):
+    """ذخیره حالت تست در دیتابیس."""
+    value = bool(value)
+    settings_col.update_one(
+        {"_id": "admin_only_mode"},
+        {"$set": {"value": value, "updated_at": time.time(), "updated_by": str(ADMIN_USER_ID)}},
+        upsert=True
+    )
+    _mode_cache["value"] = value
+    _mode_cache["time"] = time.time()
+
+
+def is_user_allowed(user_id):
+    """چک دسترسی: اگه حالت تست فعاله، فقط ادمین."""
+    if str(user_id) == str(ADMIN_USER_ID):
+        return True
+    return not get_admin_only_mode()
+
+
+def notify_not_allowed(user_id):
+    """پیام به کاربر بلاک شده."""
+    try:
+        bot.send_message(
+            user_id,
+            "🚧 <b>ربات موقتاً در حال تست است</b>\n\n"
+            "لطفاً بعداً مراجعه کنید. 🙏",
+            parse_mode="HTML"
+        )
+    except Exception:
+        pass
 
 
 def safe_text(v):
@@ -157,10 +207,8 @@ def build_giveaway_text(gw):
     participants_count = participants_col.count_documents({"giveaway_id": str(gw['_id'])})
     total_tickets = gw.get('total_tickets', 0)
     emoji = get_prize_emoji(gw['prize_type'])
-    
     text = f"{emoji} <b>قرعه‌کشی</b>\n\n"
     text += f"🎁 <b>جایزه:</b> {safe_text(gw.get('prize_text', ''))}\n\n"
-    
     status = gw.get('status', 'active')
     if status == 'active':
         text += f"⏰ <b>زمان باقی‌مانده:</b> {format_time_left(time_left)}\n"
@@ -168,18 +216,14 @@ def build_giveaway_text(gw):
         text += "🔚 <b>این قرعه‌کشی پایان یافته</b>\n"
     elif status == 'cancelled':
         text += "❌ <b>این قرعه‌کشی لغو شده</b>\n"
-    
     text += f"👥 <b>شرکت‌کنندگان:</b> {participants_count} نفر\n"
     text += f"🎫 <b>مجموع تیکت‌ها:</b> {total_tickets}\n"
-    
     if gw.get('num_winners', 1) > 1:
         text += f"🏆 <b>تعداد برنده:</b> {gw['num_winners']} نفر\n"
-    
     if gw.get('required_channels') and status == 'active':
         text += "\n⚠️ <b>شرایط شرکت:</b>\n"
         for ch in gw['required_channels']:
             text += f"  • عضویت در {ch}\n"
-    
     if status == 'active':
         text += "\n<i>برای شرکت روی دکمه زیر بزنید</i>"
     return text
@@ -334,7 +378,7 @@ def main_menu(user_id):
     markup.add("🎁 ساخت قرعه‌کشی", "📋 قرعه‌کشی‌های من")
     markup.add("📖 راهنما", "📞 پشتیبانی")
     if str(user_id) == str(ADMIN_USER_ID):
-        markup.add("📊 آمار کلی")
+        markup.add("📊 آمار کلی", "⚙️ حالت ربات")
     return markup
 
 
@@ -419,10 +463,93 @@ def channel_check_menu(channels):
     return markup
 
 
+def mode_menu():
+    current = get_admin_only_mode()
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    if current:
+        markup.add(types.InlineKeyboardButton(
+            "🔓 غیرفعال کردن حالت تست (باز کردن برای همه)",
+            callback_data="mode_off"
+        ))
+    else:
+        markup.add(types.InlineKeyboardButton(
+            "🔒 فعال کردن حالت تست (فقط ادمین)",
+            callback_data="mode_on"
+        ))
+    markup.add(types.InlineKeyboardButton("🔄 بروزرسانی", callback_data="mode_refresh"))
+    return markup
+
+
+def mode_status_text():
+    current = get_admin_only_mode()
+    if current:
+        status = "🔒 <b>حالت تست: فعال</b>\n\n"
+        status += "در این حالت فقط <b>شما (ادمین)</b> می‌توانید از ربات استفاده کنید.\n"
+        status += "تمام کاربران دیگر بلاک هستند."
+    else:
+        status = "🔓 <b>حالت تست: غیرفعال</b>\n\n"
+        status += "ربات برای <b>همه کاربران</b> باز است."
+    return status
+
+
+@bot.message_handler(commands=['mode'])
+def cmd_mode(message):
+    user_id = message.from_user.id
+    save_user(message.from_user)
+    if str(user_id) != str(ADMIN_USER_ID):
+        notify_not_allowed(user_id)
+        return
+    args = (message.text or "").split()
+    if len(args) >= 2:
+        arg = args[1].lower()
+        if arg in ('on', 'فعال', 'true', '1'):
+            set_admin_only_mode(True)
+            bot.send_message(
+                user_id,
+                "🔒 <b>حالت تست فعال شد!</b>\n\n"
+                "از این لحظه فقط شما (ادمین) به ربات دسترسی دارید.\n"
+                "بقیه کاربران بلاک شده‌اند.",
+                parse_mode="HTML",
+                reply_markup=main_menu(user_id)
+            )
+            return
+        elif arg in ('off', 'غیرفعال', 'false', '0'):
+            set_admin_only_mode(False)
+            bot.send_message(
+                user_id,
+                "🔓 <b>حالت تست غیرفعال شد!</b>\n\n"
+                "از این لحظه ربات برای <b>همه کاربران</b> باز است.",
+                parse_mode="HTML",
+                reply_markup=main_menu(user_id)
+            )
+            return
+        else:
+            bot.send_message(
+                user_id,
+                "❌ دستور نامعتبر.\n\n"
+                "استفاده درست:\n"
+                "<code>/mode on</code> — فعال کردن حالت تست\n"
+                "<code>/mode off</code> — غیرفعال کردن حالت تست",
+                parse_mode="HTML"
+            )
+            return
+    bot.send_message(
+        user_id,
+        mode_status_text() + "\n\n💡 برای تغییر، از دکمه‌های زیر استفاده کنید یا از دستور:\n"
+        "<code>/mode on</code>\n"
+        "<code>/mode off</code>",
+        parse_mode="HTML",
+        reply_markup=mode_menu()
+    )
+
+
 @bot.message_handler(commands=['start'])
 def start(message):
     user_id = message.from_user.id
     save_user(message.from_user)
+    if not is_user_allowed(user_id):
+        notify_not_allowed(user_id)
+        return
     args = (message.text or "").split()
     if len(args) > 1:
         payload = args[1]
@@ -583,7 +710,43 @@ def process_referral(user_id, user, gw, referrer_id):
 def handle_callback(call):
     user_id = call.from_user.id
     data = call.data
-    
+
+    if data in ("mode_on", "mode_off", "mode_refresh"):
+        if str(user_id) != str(ADMIN_USER_ID):
+            try:
+                bot.answer_callback_query(call.id, "⛔ فقط ادمین", show_alert=True)
+            except Exception:
+                pass
+            return
+        if data == "mode_on":
+            set_admin_only_mode(True)
+            bot.answer_callback_query(call.id, "🔒 حالت تست فعال شد")
+        elif data == "mode_off":
+            set_admin_only_mode(False)
+            bot.answer_callback_query(call.id, "🔓 حالت تست غیرفعال شد")
+        else:
+            bot.answer_callback_query(call.id, "🔄 بروزرسانی شد")
+        try:
+            bot.edit_message_text(
+                mode_status_text() + "\n\n💡 برای تغییر، از دکمه‌های زیر استفاده کنید یا از دستور:\n"
+                "<code>/mode on</code>\n"
+                "<code>/mode off</code>",
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                parse_mode="HTML",
+                reply_markup=mode_menu()
+            )
+        except Exception:
+            pass
+        return
+
+    if not is_user_allowed(user_id):
+        try:
+            bot.answer_callback_query(call.id, "🚧 ربات موقتاً در حال تست است", show_alert=True)
+        except Exception:
+            pass
+        return
+
     if data == "cancel_wizard" or data == "cancel_join":
         clear_state(user_id)
         bot.answer_callback_query(call.id, "لغو شد")
@@ -593,7 +756,7 @@ def handle_callback(call):
             pass
         bot.send_message(user_id, "❌ عملیات لغو شد.", reply_markup=main_menu(user_id))
         return
-    
+
     if data == "recheck_membership":
         state = get_state(user_id)
         if not state or not state.get('join_giveaway_id'):
@@ -628,7 +791,7 @@ def handle_callback(call):
             add_participant(user_id, call.from_user, gw)
         bot.answer_callback_query(call.id, "✅ تایید شد")
         return
-    
+
     if data.startswith("pt_"):
         prize_type = data[3:]
         state = get_state(user_id)
@@ -647,7 +810,7 @@ def handle_callback(call):
         )
         bot.answer_callback_query(call.id)
         return
-    
+
     if data.startswith("dur_"):
         val = data[4:]
         state = get_state(user_id)
@@ -679,7 +842,7 @@ def handle_callback(call):
         )
         bot.answer_callback_query(call.id)
         return
-    
+
     if data.startswith("mt_"):
         val = int(data[3:])
         state = get_state(user_id)
@@ -698,7 +861,7 @@ def handle_callback(call):
         )
         bot.answer_callback_query(call.id)
         return
-    
+
     if data.startswith("wn_"):
         val = int(data[3:])
         state = get_state(user_id)
@@ -730,7 +893,7 @@ def handle_callback(call):
         )
         bot.answer_callback_query(call.id)
         return
-    
+
     if data == "confirm_wizard":
         state = get_state(user_id)
         if not state or state.get('state') != 'create_confirm':
@@ -788,7 +951,7 @@ def handle_callback(call):
         bot.send_message(user_id, "🎁 منوی اصلی:", reply_markup=main_menu(user_id))
         bot.answer_callback_query(call.id, "✅ ایجاد شد")
         return
-    
+
     if data.startswith("del_gw_"):
         gw_id = data[7:]
         try:
@@ -811,7 +974,7 @@ def handle_callback(call):
             message_id=call.message.message_id
         )
         return
-    
+
     if data.startswith("end_gw_"):
         gw_id = data[7:]
         try:
@@ -832,7 +995,7 @@ def handle_callback(call):
             message_id=call.message.message_id
         )
         return
-    
+
     bot.answer_callback_query(call.id)
 
 
@@ -841,14 +1004,18 @@ def handle_message(message):
     user_id = message.from_user.id
     text = (message.text or "").strip()
     save_user(message.from_user)
-    
+
+    if not is_user_allowed(user_id):
+        notify_not_allowed(user_id)
+        return
+
     if text == "❌ لغو":
         clear_state(user_id)
         bot.send_message(user_id, "❌ عملیات لغو شد.", reply_markup=main_menu(user_id))
         return
-    
+
     state = get_state(user_id)
-    
+
     if not state:
         if text == "🎁 ساخت قرعه‌کشی":
             user_states[user_id] = {"state": "create_channel"}
@@ -878,11 +1045,21 @@ def handle_message(message):
         if text == "📊 آمار کلی" and str(user_id) == str(ADMIN_USER_ID):
             handle_global_stats(message)
             return
+        if text == "⚙️ حالت ربات" and str(user_id) == str(ADMIN_USER_ID):
+            bot.send_message(
+                user_id,
+                mode_status_text() + "\n\n💡 برای تغییر، از دکمه‌های زیر استفاده کنید یا از دستور:\n"
+                "<code>/mode on</code>\n"
+                "<code>/mode off</code>",
+                parse_mode="HTML",
+                reply_markup=mode_menu()
+            )
+            return
         bot.send_message(user_id, "از منوی زیر استفاده کنید:", reply_markup=main_menu(user_id))
         return
-    
+
     state_name = state.get('state')
-    
+
     if state_name == "create_channel":
         channel = text
         if not channel.startswith('@'):
@@ -905,7 +1082,7 @@ def handle_message(message):
             reply_markup=prize_type_menu()
         )
         return
-    
+
     if state_name == "create_prize_text":
         if len(text) > 500:
             bot.send_message(user_id, "❌ متن خیلی طولانی (حداکثر ۵۰۰ کاراکتر).")
@@ -919,7 +1096,7 @@ def handle_message(message):
             reply_markup=duration_menu()
         )
         return
-    
+
     if state_name == "create_duration_custom":
         seconds = parse_duration(text)
         if not seconds:
@@ -941,7 +1118,7 @@ def handle_message(message):
             reply_markup=types.ReplyKeyboardMarkup(resize_keyboard=True).add("❌ لغو")
         )
         return
-    
+
     if state_name == "create_channels":
         if text == "/skip" or text.lower() == "skip":
             state['required_channels'] = []
@@ -965,7 +1142,7 @@ def handle_message(message):
             reply_markup=min_tickets_menu()
         )
         return
-    
+
     clear_state(user_id)
     bot.send_message(user_id, "منوی اصلی:", reply_markup=main_menu(user_id))
 
@@ -1027,12 +1204,14 @@ def handle_global_stats(message):
     active_giveaways = giveaways_col.count_documents({"status": "active"})
     total_participants = participants_col.count_documents({})
     total_tickets = sum(gw.get('total_tickets', 0) for gw in giveaways_col.find({}))
+    mode_now = "🔒 فعال (فقط ادمین)" if get_admin_only_mode() else "🔓 غیرفعال (همه کاربرا)"
     text = (
         f"📊 <b>آمار کلی</b>\n\n"
         f"🎁 کل قرعه‌کشی‌ها: <b>{total_giveaways}</b>\n"
         f"🟢 فعال: <b>{active_giveaways}</b>\n"
         f"👥 شرکت‌کنندگان: <b>{total_participants}</b>\n"
-        f"🎫 مجموع تیکت‌ها: <b>{total_tickets}</b>\n"
+        f"🎫 مجموع تیکت‌ها: <b>{total_tickets}</b>\n\n"
+        f"⚙️ <b>حالت ربات:</b> {mode_now}\n"
     )
     bot.send_message(message.from_user.id, text, parse_mode="HTML", reply_markup=main_menu(message.from_user.id))
 
