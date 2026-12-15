@@ -991,12 +991,7 @@ def start_handler(message):
             if len(values) == 2:
                 join_giveaway(message, values[0], values[1])
                 return
-    # حذف کیبورد قدیمی تلگرام از زیر کادر چت
-    bot.send_message(
-        message.chat.id,
-        "‌",
-        reply_markup=types.ReplyKeyboardRemove()
-    )
+    # حذف کیبورد قدیمی در همان پیام خوش‌آمدگویی؛ متن خالی به تلگرام ارسال نمی‌کنیم.
     welcome_text = (
         "╭━━━ 🎉 <b>به تستون خوش اومدی</b> ━━━╮\n\n"
         f"سلام <b>{esc(message.from_user.first_name)}</b> عزیز! 🌟\n"
@@ -1009,6 +1004,12 @@ def start_handler(message):
     bot.send_message(
         message.chat.id,
         welcome_text,
+        parse_mode="HTML",
+        reply_markup=types.ReplyKeyboardRemove()
+    )
+    bot.send_message(
+        message.chat.id,
+        "🏠 <b>منوی اصلی</b>\nاز دکمه‌های شیشه‌ای زیر استفاده کنید:",
         parse_mode="HTML",
         reply_markup=main_menu(message.from_user.id)
     )
