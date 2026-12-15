@@ -22,7 +22,7 @@ if not MONGO_URI:
 bot = telebot.TeleBot(TOKEN)
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "SPIDER_FF1"
-GLOBAL_REQUIRED_CHANNELS = ["@testhon_arz"]
+GLOBAL_REQUIRED_CHANNELS = ["@testhon_arz", "@Win_Ton_Ch"]
 
 client = MongoClient(
     MONGO_URI,
@@ -491,10 +491,66 @@ def giveaway_scheduler():
 
 # -------------------- ساخت قرعه‌کشی: مراحل --------------------
 def ask_step(chat_id, text, markup=None):
+    # در تمام مراحل ساخت، دکمه بازگشت به مرحله قبل نمایش داده می‌شود.
     if markup is None:
-        markup = ui_keyboard([], include_back=True)
+        markup = ui_keyboard([], include_back=False)
+    try:
+        markup.row(ui_button("⬅️ مرحله قبل", "create_prev", "primary"),
+                   ui_button("❌ لغو", "create_cancel", "danger"))
+    except Exception:
+        markup = ui_keyboard([[ ("⬅️ مرحله قبل", "primary"), ("❌ لغو", "danger") ]], include_back=False)
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=markup)
 
+
+def go_to_previous_creation_step(user_id, call):
+    state = state_of(user_id)
+    if not state or state.get("flow") != "create":
+        bot.answer_callback_query(call.id, "فرآیند ساخت فعالی وجود ندارد.", show_alert=True)
+        return
+    step = state.get("step", "title")
+    previous = {
+        "duration": "title", "duration_manual": "duration",
+        "prize": "duration", "prize_text": "prize",
+        "prize_custom": "prize", "min": "prize_text",
+        "max": "min", "min_manual": "min", "max_manual": "max",
+        "lock_count": "max", "lock_count_manual": "lock_count",
+        "challenge": "channel", "winners": "challenge",
+        "winners_manual": "winners", "ref_cap": "winners",
+        "ref_cap_manual": "ref_cap", "channel_name": "ref_cap",
+        "confirm": "channel_name"
+    }
+    if step == "channel":
+        idx = int(state.get("channel_index", 0))
+        if idx > 0:
+            state["channel_index"] = idx - 1
+            if state.get("required_channels"):
+                state["required_channels"].pop()
+            state["step"] = "channel"
+            prompt = f"یوزرنیم کانال شماره {idx} از {state.get('lock_count', 0)} را دوباره وارد کنید؛ مثال: <code>@mychannel</code>."
+            bot.answer_callback_query(call.id)
+            ask_step(call.message.chat.id, prompt)
+            return
+        target = "lock_count"
+    else:
+        target = previous.get(step)
+    if not target:
+        bot.answer_callback_query(call.id, "در اولین مرحله هستید.")
+        return
+    state["step"] = target
+    bot.answer_callback_query(call.id)
+    if target == "title":
+        prompt = "🎁 <b>نام قرعه‌کشی را وارد کنید:</b>\n\nمثال: <code>قرعه‌کشی گیفت تلگرام</code>، <code>قرعه‌کشی تون</code> یا <code>قرعه‌کشی جایزه نقدی</code>"
+        ask_step(call.message.chat.id, prompt)
+    elif target == "prize_text":
+        prize = state.get("prize_type")
+        examples = {
+            "TON": "💎 <b>مقدار جایزه تون (TON) را وارد کنید.</b>\nمثال: <code>1 تون</code> یا <code>0.1 تون</code>.",
+            "NFT": "🖼 <b>نوع NFT جایزه، تعداد و توضیحات آن را وارد کنید.</b>",
+            "Telegram Stars": "⭐ <b>مقدار جایزه استارز را وارد کنید.</b>\nمثال: <code>10 استارز</code> یا <code>20 استارز</code>."
+        }
+        ask_step(call.message.chat.id, examples.get(prize, "توضیحات جایزه را وارد کنید."))
+    else:
+        ask_create_step(user_id, state)
 
 def start_creation(message):
     user_id = message.from_user.id
@@ -1039,6 +1095,18 @@ def callback_handler(call):
 
     if not is_bot_enabled() and not is_admin(uid):
         bot.answer_callback_query(call.id, "ربات موقتاً غیرفعال است.", show_alert=True)
+        return
+
+    if data == "create_prev":
+        go_to_previous_creation_step(uid, call)
+        return
+
+    if data == "create_cancel":
+        clear_state(uid)
+        bot.answer_callback_query(call.id, "ساخت قرعه‌کشی لغو شد.")
+        bot.send_message(call.message.chat.id,
+                         "🛑 <b>فرآیند ساخت قرعه‌کشی لغو شد.</b>",
+                         parse_mode="HTML", reply_markup=main_menu(uid))
         return
 
     if data == "ui_back":
