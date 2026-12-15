@@ -40,6 +40,38 @@ user_states = {}
 BOT_USERNAME = ""
 
 
+def ui_button(text, callback_data, color="primary"):
+    """ساخت دکمه شیشه‌ای رنگی؛ در نسخه‌های قدیمی‌تر کتابخانه بدون رنگ می‌سازد."""
+    try:
+        return types.InlineKeyboardButton(text, callback_data=callback_data, style=color)
+    except TypeError:
+        return types.InlineKeyboardButton(text, callback_data=callback_data)
+
+
+def url_button(text, url, color="primary"):
+    try:
+        return types.InlineKeyboardButton(text, url=url, style=color)
+    except TypeError:
+        return types.InlineKeyboardButton(text, url=url)
+
+
+def ui_keyboard(rows, include_back=True):
+    kb = types.InlineKeyboardMarkup(row_width=2)
+    for row in rows:
+        buttons = []
+        for item in row:
+            if isinstance(item, tuple):
+                label, color = item
+            else:
+                label, color = item, "primary"
+            buttons.append(ui_button(label, "ui|" + label, color))
+        if buttons:
+            kb.row(*buttons)
+    if include_back:
+        kb.row(ui_button("🔙 بازگشت به صفحه اصلی", "ui_back", "danger"))
+    return kb
+
+
 # -------------------- ابزارهای عمومی --------------------
 def esc(value):
     return escape(str(value if value is not None else ""))
@@ -70,13 +102,14 @@ def is_admin(user_id):
 
 
 def main_menu(user_id):
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    kb.add("🎁 ساخت قرعه‌کشی", "🗂 مدیریت قرعه‌کشی‌های من")
-    kb.add("🏆 قرعه‌کشی‌های برگزارشده", "👤 حساب کاربری")
-    kb.add("📖 راهنما", "📞 پشتیبانی")
+    rows = [
+        [("🎁 ساخت قرعه‌کشی", "success"), ("🗂 مدیریت قرعه‌کشی‌های من", "primary")],
+        [("🏆 قرعه‌کشی‌های برگزارشده", "success"), ("👤 حساب کاربری", "primary")],
+        [("📖 راهنما", "primary"), ("📞 پشتیبانی", "danger")]
+    ]
     if is_admin(user_id):
-        kb.add("📊 آمار کلی")
-    return kb
+        rows.append([("📊 آمار کلی", "primary")])
+    return ui_keyboard(rows, include_back=False)
 
 
 def clear_state(user_id):
@@ -156,7 +189,8 @@ def channel_join_keyboard(channels):
             f"عضویت در {channel}",
             url=f"https://t.me/{channel.lstrip('@')}"
         ))
-    kb.add(types.InlineKeyboardButton("✅ بررسی عضویت", callback_data="join_recheck"))
+    kb.add(ui_button("✅ بررسی عضویت", "join_recheck", "success"))
+    kb.add(ui_button("🔙 بازگشت به صفحه اصلی", "ui_back", "danger"))
     return kb
 
 
@@ -218,20 +252,22 @@ def build_giveaway_text(gw):
 def giveaway_keyboard(gw, user_id=None):
     kb = types.InlineKeyboardMarkup(row_width=1)
     gid = str(gw["_id"])
+    count = participant_count(gid)
+    kb.add(ui_button(f"👥 شرکت‌کنندگان: {count} نفر", f"count_{gid}", "primary"))
     if gw.get("status") == "active":
         username = get_bot_username()
-        kb.add(types.InlineKeyboardButton(
+        kb.add(url_button(
             "🎯 شرکت در قرعه‌کشی",
-            url=f"https://t.me/{username}?start=join_{gid}"
+            f"https://t.me/{username}?start=join_{gid}", "success"
         ))
         if user_id is not None:
             ref_link = f"https://t.me/{username}?start=ref_{gid}_{user_id}"
-            kb.add(types.InlineKeyboardButton("👥 جمع‌آوری رفرال", url=ref_link))
+            kb.add(url_button("👥 جمع‌آوری رفرال", ref_link, "primary"))
         else:
             # لینک مشترک فقط پنل را باز می‌کند؛ ربات برای هر کاربر لینک اختصاصی می‌سازد.
-            kb.add(types.InlineKeyboardButton(
+            kb.add(url_button(
                 "👥 جمع‌آوری رفرال",
-                url=f"https://t.me/{username}?start=refpanel_{gid}"
+                f"https://t.me/{username}?start=refpanel_{gid}", "primary"
             ))
     return kb
 
@@ -418,6 +454,8 @@ def giveaway_scheduler():
 
 # -------------------- ساخت قرعه‌کشی: مراحل --------------------
 def ask_step(chat_id, text, markup=None):
+    if markup is None:
+        markup = ui_keyboard([], include_back=True)
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=markup)
 
 
@@ -428,27 +466,36 @@ def start_creation(message):
         user_id,
         "🎁 <b>نام قرعه‌کشی را وارد کنید:</b>\n\n"
         "مثال: <code>قرعه‌کشی ویژه ۵۰۰ تون</code>",
-        types.ReplyKeyboardMarkup(resize_keyboard=True).add("❌ لغو")
+        ui_keyboard([[ ("❌ لغو", "danger") ]], include_back=True)
     )
 
 
 def duration_choices():
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    kb.add("1 ساعت", "6 ساعت", "12 ساعت", "24 ساعت", "3 روز", "7 روز")
-    kb.add("✏️ وارد کردن دستی", "❌ لغو")
-    return kb
+    return ui_keyboard([["1 ساعت", "6 ساعت"], ["12 ساعت", "24 ساعت"],
+                        ["3 روز", "7 روز"], [("✏️ وارد کردن دستی", "primary"), ("❌ لغو", "danger")]])
 
 
 def prize_choices():
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    kb.add("💎 تون", "🖼 NFT", "🎁 گیفت تلگرام", "✏️ جایزه دلخواه", "❌ لغو")
-    return kb
+    return ui_keyboard([["💎 تون", "🖼 NFT"], ["🎁 گیفت تلگرام", ("✏️ جایزه دلخواه", "primary")],
+                        [("❌ لغو", "danger")]])
 
 
 def challenge_choices():
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=1)
-    kb.add("🎲 انتخاب رندوم بر اساس شانس", "👥 بیشترین تعداد رفرال", "❌ لغو")
-    return kb
+    return ui_keyboard([[ ("🎲 انتخاب رندوم بر اساس شانس", "success") ],
+                        [ ("👥 بیشترین تعداد رفرال", "primary") ],
+                        [ ("❌ لغو", "danger") ]])
+
+
+def numeric_choices(kind):
+    if kind == "lock_count":
+        vals = ["0", "1", "2", "3", "5", "10", "20"]
+    elif kind == "winners":
+        vals = ["1", "2", "3", "5", "10", "20", "50", "100"]
+    else:
+        vals = ["1", "5", "10", "20", "25", "50", "100", "بی‌نهایت"]
+    rows = [vals[i:i+3] for i in range(0, len(vals), 3)]
+    rows.append([("✏️ تایپ دستی", "primary"), ("❌ لغو", "danger")])
+    return ui_keyboard(rows)
 
 
 def ask_create_step(user_id, state):
@@ -456,20 +503,16 @@ def ask_create_step(user_id, state):
     prompts = {
         "duration": ("⏳ <b>مدت زمان قرعه‌کشی را انتخاب کنید یا دستی بنویسید.</b>\n"
                      "مثال: <code>4 ساعت</code> یا <code>30 دقیقه</code>", duration_choices()),
-        "min": ("👥 <b>حداقل تعداد شرکت‌کننده برای برگزار شدن قرعه‌کشی؟</b>\n"
-                "عدد وارد کنید یا «بی‌نهایت» بزنید.", None),
-        "max": ("👥 <b>حداکثر تعداد شرکت‌کننده؟</b>\n"
-                "عدد وارد کنید یا «بی‌نهایت» بزنید.", None),
-        "lock_count": ("🔒 <b>چند کانال جوین اجباری داشته باشد؟</b>\n"
-                       "عدد ۰ تا ۲۰ وارد کنید.", None),
+        "min": ("👥 <b>حداقل تعداد شرکت‌کننده برای برگزار شدن قرعه‌کشی؟</b>", numeric_choices("limit")),
+        "max": ("👥 <b>حداکثر تعداد شرکت‌کننده؟</b>", numeric_choices("limit")),
+        "lock_count": ("🔒 <b>چند کانال جوین اجباری داشته باشد؟</b>", numeric_choices("lock_count")),
         "challenge": ("🎯 <b>نوع چالش را انتخاب کنید:</b>", challenge_choices()),
-        "winners": ("🏆 <b>تعداد برنده‌ها چند نفر باشد؟</b>\nعدد وارد کنید.", None),
+        "winners": ("🏆 <b>تعداد برنده‌ها چند نفر باشد؟</b>", numeric_choices("winners")),
         "ref_cap": ("👥 <b>حداکثر رفرالِ دارای تیکت برای هر نفر؟</b>\n"
-                    "عدد وارد کنید یا «بی‌نهایت» بزنید.\n"
-                    "هر رفرال معتبر تا سقف تعیین‌شده، یک تیکت به معرف می‌دهد.", None)
+                    "هر رفرال معتبر تا سقف تعیین‌شده، یک تیکت به معرف می‌دهد.", numeric_choices("limit"))
     }
     prompt, markup = prompts[step]
-    ask_step(user_id, prompt, markup or types.ReplyKeyboardMarkup(resize_keyboard=True).add("❌ لغو"))
+    ask_step(user_id, prompt, markup or ui_keyboard([[ ("❌ لغو", "danger") ]]))
 
 
 def handle_creation_message(message, state):
@@ -540,6 +583,10 @@ def handle_creation_message(message, state):
         return
 
     if step in ("min", "max", "ref_cap"):
+        if text == "✏️ تایپ دستی":
+            state["step"] = step + "_manual"
+            ask_step(uid, "عدد موردنظر را تایپ کنید؛ برای بی‌نهایت بنویسید «بی‌نهایت».", ui_keyboard([[ ("❌ لغو", "danger") ]]))
+            return
         value = parse_limit(text)
         if value is False:
             ask_step(uid, "عدد مثبت یا «بی‌نهایت» وارد کنید.")
@@ -568,9 +615,55 @@ def handle_creation_message(message, state):
         ask_create_step(uid, state)
         return
 
+    if step in ("min_manual", "max_manual", "ref_cap_manual"):
+        original_step = step[:-7]
+        value = parse_limit(text)
+        if value is False:
+            ask_step(uid, "عدد مثبت یا «بی‌نهایت» وارد کنید.")
+            return
+        state["step"] = original_step
+        handle_creation_message(message, state) if False else None
+        if original_step == "min":
+            state["min_participants"] = value
+            state["step"] = "max"
+        elif original_step == "max":
+            minimum = state.get("min_participants")
+            if value is not None and minimum is not None and value < minimum:
+                state["step"] = "max_manual"
+                ask_step(uid, "حداکثر نمی‌تواند از حداقل کمتر باشد؛ دوباره وارد کنید.")
+                return
+            state["max_participants"] = value
+            state["step"] = "lock_count"
+        else:
+            state["referral_cap"] = value
+            state["step"] = "channel_name"
+            ask_step(uid, "📢 <b>یوزرنیم کانال انتشار قرعه‌کشی را وارد کنید:</b>\nمثال: <code>@my_channel</code>")
+            return
+        ask_create_step(uid, state)
+        return
+
     if step == "lock_count":
+        if text == "✏️ تایپ دستی":
+            state["step"] = "lock_count_manual"
+            ask_step(uid, "تعداد کانال را بین ۰ تا ۲۰ وارد کنید.", ui_keyboard([[ ("❌ لغو", "danger") ]]))
+            return
         if not text.isdigit() or not 0 <= int(text) <= 20:
             ask_step(uid, "تعداد کانال باید عددی بین ۰ تا ۲۰ باشد.")
+            return
+        state["lock_count"] = int(text)
+        state["required_channels"] = []
+        if state["lock_count"] == 0:
+            state["step"] = "challenge"
+            ask_create_step(uid, state)
+        else:
+            state["step"] = "channel"
+            state["channel_index"] = 0
+            ask_step(uid, "یوزرنیم کانال شماره ۱ را وارد کنید؛ مثال: <code>@mychannel</code>.")
+        return
+
+    if step == "lock_count_manual":
+        if not text.isdigit() or not 0 <= int(text) <= 20:
+            ask_step(uid, "تعداد کانال باید بین ۰ تا ۲۰ باشد.")
             return
         state["lock_count"] = int(text)
         state["required_channels"] = []
@@ -613,6 +706,10 @@ def handle_creation_message(message, state):
         return
 
     if step == "winners":
+        if text == "✏️ تایپ دستی":
+            state["step"] = "winners_manual"
+            ask_step(uid, "تعداد برنده‌ها را بین ۱ تا ۱۰۰ وارد کنید.", ui_keyboard([[ ("❌ لغو", "danger") ]]))
+            return
         if not text.isdigit() or not 1 <= int(text) <= 100:
             ask_step(uid, "تعداد برنده باید عددی بین ۱ تا ۱۰۰ باشد.")
             return
@@ -621,8 +718,16 @@ def handle_creation_message(message, state):
         ask_create_step(uid, state)
         return
 
+    if step == "winners_manual":
+        if not text.isdigit() or not 1 <= int(text) <= 100:
+            ask_step(uid, "تعداد برنده باید بین ۱ تا ۱۰۰ باشد.")
+            return
+        state["num_winners"] = int(text)
+        state["step"] = "ref_cap"
+        ask_create_step(uid, state)
+        return
+
     if step == "ref_cap":
-        # این مرحله در بلوک limit بالا مدیریت می‌شود.
         return
 
 
@@ -681,10 +786,11 @@ def list_my_giveaways(message):
         kb = types.InlineKeyboardMarkup(row_width=2)
         if gw.get("status") == "active":
             kb.add(
-                types.InlineKeyboardButton("📨 پیام به شرکت‌کنندگان", callback_data=f"manage_msg_{gw['_id']}"),
-                types.InlineKeyboardButton("❌ لغو قرعه‌کشی", callback_data=f"manage_cancel_{gw['_id']}")
+                ui_button("📨 پیام به شرکت‌کنندگان", f"manage_msg_{gw['_id']}", "primary"),
+                ui_button("❌ لغو قرعه‌کشی", f"manage_cancel_{gw['_id']}", "danger")
             )
-            kb.add(types.InlineKeyboardButton("⏱ تغییر زمان باقی‌مانده", callback_data=f"manage_time_{gw['_id']}"))
+            kb.add(ui_button("⏱ تغییر زمان باقی‌مانده", f"manage_time_{gw['_id']}", "primary"))
+        kb.add(ui_button("🔙 بازگشت به صفحه اصلی", "ui_back", "danger"))
         bot.send_message(message.chat.id, build_giveaway_text(gw),
                          parse_mode="HTML", reply_markup=kb if kb.keyboard else None)
 
@@ -739,7 +845,8 @@ def show_account(message):
     )
     bot.send_message(message.chat.id, text, parse_mode="HTML", reply_markup=main_menu(message.from_user.id))
     for gw in active:
-        bot.send_message(message.chat.id, build_giveaway_text(gw), parse_mode="HTML")
+        bot.send_message(message.chat.id, build_giveaway_text(gw), parse_mode="HTML",
+                         reply_markup=ui_keyboard([], include_back=True))
 
 
 # -------------------- شروع و ورود به قرعه‌کشی --------------------
@@ -817,6 +924,28 @@ def start_handler(message):
 def callback_handler(call):
     uid = call.from_user.id
     data = call.data or ""
+
+    if data == "ui_back":
+        clear_state(uid)
+        bot.answer_callback_query(call.id)
+        bot.send_message(call.message.chat.id, "🏠 صفحه اصلی:", reply_markup=main_menu(uid))
+        return
+
+    if data.startswith("ui|"):
+        selected = data.split("|", 1)[1]
+        bot.answer_callback_query(call.id)
+        synthetic = type("SyntheticMessage", (), {})()
+        synthetic.from_user = call.from_user
+        synthetic.chat = call.message.chat
+        synthetic.message_id = call.message.message_id
+        synthetic.text = selected
+        message_handler(synthetic)
+        return
+
+    if data.startswith("count_"):
+        gid = data[6:]
+        bot.answer_callback_query(call.id, f"تعداد شرکت‌کنندگان: {participant_count(gid)} نفر", show_alert=True)
+        return
 
     if data == "join_recheck":
         state = state_of(uid)
@@ -927,8 +1056,7 @@ def message_handler(message):
                     f"کانال انتشار: {channel}\n\n"
                     "برای ساخت، «✅ تایید» را بزنید."
                 )
-                kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-                kb.add("✅ تایید", "❌ لغو")
+                kb = ui_keyboard([[ ("✅ تایید", "success"), ("❌ لغو", "danger") ]])
                 bot.send_message(message.chat.id, summary, parse_mode="HTML", reply_markup=kb)
                 return
 
