@@ -1344,6 +1344,15 @@ def callback_handler(call):
             bot.answer_callback_query(call.id, "برای دریافت آمار ابتدا ربات را در خصوصی /start کنید.", show_alert=True)
         return
 
+    if data == "change_time_back":
+        state = state_of(uid) or {}
+        if state.get("flow") == "change_time":
+            clear_state(uid)
+        bot.answer_callback_query(call.id, "به مدیریت قرعه‌کشی‌ها برگشتید.")
+        bot.send_message(call.message.chat.id, "🔙 به منوی مدیریت قرعه‌کشی‌ها برگشتید.")
+        list_my_giveaways(call.message)
+        return
+
     if data.startswith("manage_"):
         pieces = data.split("_", 2)
         action = pieces[1]
@@ -1382,10 +1391,13 @@ def callback_handler(call):
         if action == "time":
             user_states[uid] = {"flow": "change_time", "giveaway_id": gid}
             bot.answer_callback_query(call.id)
+            back_kb = types.InlineKeyboardMarkup()
+            back_kb.add(ui_button("⬅️ برگشت به منوی مدیریت", "change_time_back", "danger"))
             bot.send_message(
                 call.message.chat.id,
-                "زمان باقی‌مانده جدید را وارد کنید.\nمثال: <code>30 دقیقه</code> یا <code>1 ساعت</code>.",
-                parse_mode="HTML"
+                "زمان باقی‌مانده جدید را وارد کنید.\nمثال: <code>30 دقیقه</code> یا <code>1 ساعت</code>.\n\nاگر منصرف شدید، دکمه برگشت را بزنید تا به منوی مدیریت قرعه‌کشی‌ها برگردید.",
+                parse_mode="HTML",
+                reply_markup=back_kb
             )
             return
 
