@@ -288,15 +288,6 @@ def giveaway_keyboard(gw, user_id=None):
             "🎯 شرکت در قرعه‌کشی",
             f"https://t.me/{username}?start=join_{gid}", "success"
         ))
-        if user_id is not None:
-            ref_link = f"https://t.me/{username}?start=ref_{gid}_{user_id}"
-            kb.add(url_button("👥 جمع‌آوری رفرال", ref_link, "primary"))
-        else:
-            # لینک مشترک فقط پنل را باز می‌کند؛ ربات برای هر کاربر لینک اختصاصی می‌سازد.
-            kb.add(url_button(
-                "👥 جمع‌آوری رفرال",
-                f"https://t.me/{username}?start=refpanel_{gid}", "primary"
-            ))
     return kb
 
 
@@ -353,15 +344,29 @@ def add_participant(gw, user, referred_by=None):
     })
 
     if referred_by and referred_by != uid:
-        referrer = participants_col.find_one({"giveaway_id": gid, "user_id": referred_by})
+        # هر شرکت‌کننده فقط یک‌بار می‌تواند از طریق این ثبت‌نام برای معرف تیکت بسازد؛
+        # چون سند شرکت‌کننده فقط یک‌بار درج می‌شود، تکرار /start پاداش تکراری نمی‌دهد.
+        referrer = participants_col.find_one({"giveaway_id": gid, "user_id": str(referred_by)})
         if referrer:
-            cap = gw.get("referral_cap")
-            earned = referrer.get("referral_tickets", 0)
-            if cap is None or earned < cap:
-                participants_col.update_one(
-                    {"giveaway_id": gid, "user_id": referred_by},
-                    {"$inc": {"referrals": 1, "referral_tickets": 1, "tickets": 1}}
+            participants_col.update_one(
+                {"giveaway_id": gid, "user_id": str(referred_by)},
+                {"$inc": {"referrals": 1, "referral_tickets": 1, "tickets": 1}}
+            )
+            try:
+                refreshed_referrer = participants_col.find_one(
+                    {"giveaway_id": gid, "user_id": str(referred_by)}
+                ) or {}
+                bot.send_message(
+                    int(referred_by),
+                    f"🎉 یک نفر با لینک اختصاصی شما وارد قرعه‌کشی «{esc(gw.get('title', ''))}» شد.\n"
+                    f"🎟️ یک تیکت به شما اضافه شد.\n"
+                    f"📊 مجموع تیکت‌های شما در این قرعه‌کشی: {refreshed_referrer.get('tickets', 1)}",
+                    parse_mode="HTML"
                 )
+            except Exception as exc:
+                print("referral notification:", referred_by, exc)
+        else:
+            print(f"referral not credited: referrer {referred_by} is not a participant in giveaway {gid}")
     updated = get_giveaway(gid)
     update_giveaway_post(updated)
     return True, "ثبت‌نام شما با موفقیت انجام شد! 🎉"
@@ -1065,6 +1070,37 @@ def join_giveaway(message, giveaway_id, referrer_id=None):
     bot.send_message(message.chat.id, result_text, parse_mode="HTML")
 
 
+
+def process_start_payload(message, payload):
+    """پردازش لینک اختصاصی هر قرعه‌کشی؛ True یعنی payload مدیریت شد."""
+    if payload.startswith("join_"):
+        join_giveaway(message, payload[5:])
+        return True
+    if payload.startswith("refpanel_"):
+        gid = payload[len("refpanel_"):]
+        gw = get_giveaway(gid)
+        if not gw:
+            bot.send_message(message.chat.id, "این قرعه‌کشی پیدا نشد.")
+            return True
+        personal_link = f"https://t.me/{get_bot_username()}?start=ref_{gid}_{message.from_user.id}"
+        bot.send_message(
+            message.chat.id,
+            f"👥 <b>لینک اختصاصی دعوت دوستان برای «{esc(gw['title'])}»:</b>\n\n"
+            f"<code>{esc(personal_link)}</code>\n\n"
+            "هر دعوت معتبر، یک تیکت به شما اضافه می‌کند.",
+            parse_mode="HTML",
+            reply_markup=types.InlineKeyboardMarkup().add(
+                types.InlineKeyboardButton("🎁 شرکت در قرعه‌کشی", url=f"https://t.me/{get_bot_username()}?start=join_{gid}")
+            )
+        )
+        return True
+    if payload.startswith("ref_"):
+        values = payload[4:].split("_", 1)
+        if len(values) == 2 and values[0] and values[1].isdigit():
+            join_giveaway(message, values[0], values[1])
+            return True
+    return False
+
 @bot.message_handler(commands=["start"])
 def start_handler(message):
     save_user(message.from_user)
@@ -1075,7 +1111,10 @@ def start_handler(message):
     if not is_admin(message.from_user.id):
         joined, missing = check_membership(message.from_user.id, GLOBAL_REQUIRED_CHANNELS)
         if not joined:
-            user_states[message.from_user.id] = {"flow": "global_join"}
+            user_states[message.from_user.id] = {
+                "flow": "global_join",
+                "pending_payload": parts[1] if len(parts) > 1 else None
+            }
             bot.send_message(
                 message.chat.id,
                 "🔒 <b>برای استفاده از ربات، ابتدا در کانال رسمی تستون عضو شوید.</b>\n\n"
@@ -1084,34 +1123,8 @@ def start_handler(message):
                 reply_markup=channel_join_keyboard(missing)
             )
             return
-    if len(parts) > 1:
-        payload = parts[1]
-        if payload.startswith("join_"):
-            join_giveaway(message, payload[5:])
-            return
-        if payload.startswith("refpanel_"):
-            gid = payload[len("refpanel_"):]
-            gw = get_giveaway(gid)
-            if not gw:
-                bot.send_message(message.chat.id, "این قرعه‌کشی پیدا نشد.")
-                return
-            personal_link = f"https://t.me/{get_bot_username()}?start=ref_{gid}_{message.from_user.id}"
-            bot.send_message(
-                message.chat.id,
-                f"👥 <b>لینک اختصاصی دعوت دوستان برای «{esc(gw['title'])}»:</b>\n\n"
-                f"<code>{esc(personal_link)}</code>\n\n"
-                "هر دعوت معتبر تا سقف تعیین‌شده، یک تیکت به شما اضافه می‌کند.",
-                parse_mode="HTML",
-                reply_markup=types.InlineKeyboardMarkup().add(
-                    types.InlineKeyboardButton("🎁 شرکت در قرعه‌کشی", url=f"https://t.me/{get_bot_username()}?start=join_{gid}")
-                )
-            )
-            return
-        if payload.startswith("ref_"):
-            values = payload[4:].split("_", 1)
-            if len(values) == 2:
-                join_giveaway(message, values[0], values[1])
-                return
+    if len(parts) > 1 and process_start_payload(message, parts[1]):
+        return
     # حذف کیبورد قدیمی در همان پیام خوش‌آمدگویی؛ متن خالی به تلگرام ارسال نمی‌کنیم.
     welcome_text = (
         "╭━━━ 🎉 <b>به تستون خوش اومدی</b> ━━━╮\n\n"
@@ -1212,14 +1225,24 @@ def callback_handler(call):
             if not joined:
                 bot.answer_callback_query(call.id, "هنوز عضویت کانال تایید نشده است.", show_alert=True)
                 return
+            pending_payload = state.get("pending_payload")
             clear_state(uid)
             bot.answer_callback_query(call.id, "عضویت تایید شد.")
-            bot.send_message(
-                call.message.chat.id,
-                f"🎉 <b>خوش آمدی {esc(call.from_user.first_name)}!</b>\n\n"
-                "عضویتت تایید شد. حالا می‌توانی از امکانات ربات استفاده کنی.",
-                parse_mode="HTML", reply_markup=main_menu(uid)
-            )
+            if pending_payload:
+                # پیام مصنوعی با مشخصات خود کاربر تا پارامتر start از دست نرود.
+                synthetic = type("SyntheticMessage", (), {})()
+                synthetic.from_user = call.from_user
+                synthetic.chat = call.message.chat
+                synthetic.message_id = call.message.message_id
+                synthetic.text = "/start " + pending_payload
+                process_start_payload(synthetic, pending_payload)
+            else:
+                bot.send_message(
+                    call.message.chat.id,
+                    f"🎉 <b>خوش آمدی {esc(call.from_user.first_name)}!</b>\n\n"
+                    "عضویتت تایید شد. حالا می‌توانی از امکانات ربات استفاده کنی.",
+                    parse_mode="HTML", reply_markup=main_menu(uid)
+                )
             return
         if not state or state.get("flow") != "join":
             bot.answer_callback_query(call.id, "درخواست منقضی شده است.", show_alert=True)
