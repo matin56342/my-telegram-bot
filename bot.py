@@ -316,19 +316,15 @@ def post_giveaway(gw):
 
 
 def update_giveaway_post(gw):
-    if not gw or not gw.get("channel_message_id"):
+    if not gw:
         return
-    try:
-        bot.edit_message_text(
-            build_giveaway_text(gw),
-            chat_id=gw["channel"],
-            message_id=gw["channel_message_id"],
-            parse_mode="HTML",
-            reply_markup=giveaway_keyboard(gw),
-            disable_web_page_preview=True
-        )
-    except Exception as exc:
-        print("edit giveaway post:", exc)
+    text = (esc(gw.get("announcement_text", "")).strip() + "\n\n" if gw.get("announcement_text") else "") + build_giveaway_text(gw)
+    posts = gw.get("channel_message_ids") or ([{"chat_id": gw.get("channel"), "message_id": gw.get("channel_message_id")}] if gw.get("channel_message_id") else [])
+    for post in posts:
+        try:
+            bot.edit_message_text(text, chat_id=post["chat_id"], message_id=post["message_id"], parse_mode="HTML", reply_markup=giveaway_keyboard(gw), disable_web_page_preview=True)
+        except Exception as exc:
+            print("edit giveaway post:", exc)
 
 
 def add_participant(gw, user, referred_by=None):
@@ -446,11 +442,11 @@ def finish_giveaway(gw, force=False):
         f"🏆 <b>لیست برندگان:</b>\n{winner_lines}\n\n"
         f"📩 <b>دریافت جایزه از برگزارکننده:</b> {organizer_contact}"
     )
-    try:
-        bot.send_message(gw["channel"], announcement, parse_mode="HTML",
-                         disable_web_page_preview=True)
-    except Exception as exc:
-        print("winner channel announcement:", exc)
+    for destination in (gw.get("channels") or [gw.get("channel")]):
+        try:
+            bot.send_message(destination, announcement, parse_mode="HTML", disable_web_page_preview=True)
+        except Exception as exc:
+            print("winner channel announcement:", destination, exc)
 
     participants = list(participants_col.find({"giveaway_id": gid}))
     winner_set = set(winner_ids)
@@ -516,8 +512,8 @@ def go_to_previous_creation_step(user_id, call):
         "lock_count": "max", "lock_count_manual": "lock_count",
         "challenge": "channel", "winners": "challenge",
         "winners_manual": "winners", "ref_cap": "winners",
-        "ref_cap_manual": "ref_cap", "channel_name": "ref_cap",
-        "confirm": "channel_name"
+        "ref_cap_manual": "ref_cap", "publish_count": "ref_cap",
+        "channel_name": "publish_count", "announce_text": "channel_name"
     }
     if step == "channel":
         idx = int(state.get("channel_index", 0))
@@ -541,6 +537,12 @@ def go_to_previous_creation_step(user_id, call):
     if target == "title":
         prompt = "🎁 <b>نام قرعه‌کشی را وارد کنید:</b>\n\nمثال: <code>قرعه‌کشی گیفت تلگرام</code>، <code>قرعه‌کشی تون</code> یا <code>قرعه‌کشی جایزه نقدی</code>"
         ask_step(call.message.chat.id, prompt)
+    elif target == "channel_name":
+        channels = state.get("publish_channels", [])
+        if channels:
+            channels.pop()
+        state["channel_index"] = len(channels)
+        ask_step(call.message.chat.id, f"📢 <b>آیدی مقصد شماره {len(channels) + 1} از {state.get('publish_count', 1)} را بفرستید.</b>\nربات باید در این کانال یا گروه ادمین باشد.")
     elif target == "prize_text":
         prize = state.get("prize_type")
         examples = {
@@ -602,11 +604,12 @@ def ask_create_step(user_id, state):
                      "حتماً یکی از واژه‌های «دقیقه»، «ساعت» یا «روز» را بعد از عدد بنویسید.", duration_choices()),
         "min": ("👥 <b>حداقل تعداد شرکت‌کننده برای برگزار شدن قرعه‌کشی؟</b>", numeric_choices("limit")),
         "max": ("👥 <b>حداکثر تعداد شرکت‌کننده؟</b>", numeric_choices("limit")),
-        "lock_count": ("🔒 <b>چند کانال جوین اجباری داشته باشد؟</b>", numeric_choices("lock_count")),
+        "lock_count": ("🔒 <b>چند کانال جوین اجباری داشته باشد؟</b>\n⚠️ ربات باید در تمام کانال‌های جوین اجباری ادمین باشد.", numeric_choices("lock_count")),
         "challenge": ("🎯 <b>نوع چالش را انتخاب کنید:</b>", challenge_choices()),
         "winners": ("🏆 <b>تعداد برنده‌ها چند نفر باشد؟</b>", numeric_choices("winners")),
         "ref_cap": ("👥 <b>حداکثر رفرالِ دارای تیکت برای هر نفر؟</b>\n"
-                    "هر رفرال معتبر تا سقف تعیین‌شده، یک تیکت به معرف می‌دهد.", numeric_choices("limit"))
+                    "هر رفرال معتبر تا سقف تعیین‌شده، یک تیکت به معرف می‌دهد.", numeric_choices("limit")),
+        "publish_count": ("📢 <b>قرعه‌کشی در چند کانال اعلام شود؟</b>\nربات باید در تمام کانال‌ها یا گروه‌های انتخابی ادمین باشد.", ui_keyboard([[str(i) for i in range(1, 6)], [str(i) for i in range(6, 11)]]))
     }
     prompt, markup = prompts[step]
     ask_step(user_id, prompt, markup or ui_keyboard([[ ("❌ لغو", "danger") ]]))
@@ -721,14 +724,8 @@ def handle_creation_message(message, state):
             state["step"] = "lock_count"
         else:
             state["referral_cap"] = value
-            state["step"] = "channel_name"
-            state["channel_index"] = 0
-            ask_step(
-                uid,
-                "📢 <b>یوزرنیم کانال انتشار قرعه‌کشی را وارد کنید:</b>\n"
-                "مثال: <code>@my_channel</code>\n\n"
-                "ربات باید در این کانال ادمین باشد."
-            )
+            state["step"] = "publish_count"
+            ask_create_step(uid, state)
             return
         ask_create_step(uid, state)
         return
@@ -754,8 +751,8 @@ def handle_creation_message(message, state):
             state["step"] = "lock_count"
         else:
             state["referral_cap"] = value
-            state["step"] = "channel_name"
-            ask_step(uid, "📢 <b>یوزرنیم کانال انتشار قرعه‌کشی را وارد کنید:</b>\nمثال: <code>@my_channel</code>")
+            state["step"] = "publish_count"
+            ask_create_step(uid, state)
             return
         ask_create_step(uid, state)
         return
@@ -845,21 +842,76 @@ def handle_creation_message(message, state):
         ask_create_step(uid, state)
         return
 
+    if step == "publish_count":
+        if not text.isdigit() or not 1 <= int(text) <= 10:
+            ask_step(uid, "تعداد کانال را از دکمه‌های ۱ تا ۱۰ انتخاب کنید.", ask_create_step_markup(state))
+            return
+        state["publish_count"] = int(text)
+        state["publish_channels"] = []
+        state["channel_index"] = 0
+        state["step"] = "channel_name"
+        ask_step(uid, "📢 <b>آیدی کانال یا گروه شماره ۱ را بفرستید.</b>\nمثال: <code>@mychannel</code> یا شناسه عددی.\n\n⚠️ ربات باید در کانال یا گروه موردنظر ادمین باشد.")
+        return
+
+    if step == "channel_name":
+        channel = normalize_channel(text)
+        if not (re.fullmatch(r"@[A-Za-z0-9_]{5,}", channel) or re.fullmatch(r"-100\d+", channel)):
+            ask_step(uid, "آیدی معتبر بفرستید؛ مانند <code>@mychannel</code> یا شناسه عددی گروه/کانال.")
+            return
+        if channel in state["publish_channels"]:
+            ask_step(uid, "این مقصد قبلاً ثبت شده؛ آیدی دیگری بفرستید.")
+            return
+        state["publish_channels"].append(channel)
+        state["channel_index"] += 1
+        if state["channel_index"] < state["publish_count"]:
+            ask_step(uid, f"📢 <b>آیدی مقصد شماره {state['channel_index'] + 1} از {state['publish_count']} را بفرستید.</b>\nربات باید در آن ادمین باشد.")
+        else:
+            state["step"] = "announce_text"
+            ask_step(uid, "📝 <b>متن دلخواه اعلام قرعه‌کشی را بفرستید.</b>\nیا دکمه «متن پیشنهادی ربات» را بزنید تا متن معرفی خودکار استفاده شود.", ui_keyboard([[ ("متن پیشنهادی ربات", "primary") ]], include_back=False))
+        return
+
+    if step == "announce_text":
+        if text == "متن پیشنهادی ربات":
+            state["announcement_text"] = ""
+        elif not text or len(text) > 1500:
+            ask_step(uid, "متن باید بین ۱ تا ۱۵۰۰ کاراکتر باشد؛ یا متن پیشنهادی ربات را انتخاب کنید.", ui_keyboard([[ ("متن پیشنهادی ربات", "primary") ]], include_back=False))
+            return
+        else:
+            state["announcement_text"] = text
+        state["channel"] = state["publish_channels"][0]
+        create_giveaway(message, state)
+        return
+
     if step == "ref_cap":
         return
 
 
+def ask_create_step_markup(state):
+    return ui_keyboard([[str(i) for i in range(1, 6)], [str(i) for i in range(6, 11)]])
+
+
 def create_giveaway(message, state):
     uid = message.from_user.id
-    channel = state["channel"]
-    try:
-        bot_member = bot.get_chat_member(channel, bot.get_me().id)
-        if bot_member.status not in ("administrator", "creator"):
-            ask_step(uid, "ربات باید در کانال مقصد ادمین باشد.")
+    channels = state.get("publish_channels") or [state.get("channel")]
+    channel = channels[0]
+    for required_channel in list(dict.fromkeys(GLOBAL_REQUIRED_CHANNELS + (state.get("required_channels", []) or []))):
+        try:
+            required_member = bot.get_chat_member(required_channel, bot.get_me().id)
+            if required_member.status not in ("administrator", "creator"):
+                ask_step(uid, f"ربات باید در کانال جوین اجباری {esc(required_channel)} ادمین باشد.")
+                return
+        except Exception:
+            ask_step(uid, f"دسترسی ربات به کانال جوین اجباری {esc(required_channel)} ممکن نیست؛ آیدی و ادمین بودن ربات را بررسی کنید.")
             return
-    except Exception:
-        ask_step(uid, "دسترسی به کانال مقصد ممکن نیست؛ یوزرنیم و ادمین بودن ربات را بررسی کنید.")
-        return
+    for destination in channels:
+        try:
+            bot_member = bot.get_chat_member(destination, bot.get_me().id)
+            if bot_member.status not in ("administrator", "creator"):
+                ask_step(uid, f"ربات باید در مقصد {esc(destination)} ادمین باشد.")
+                return
+        except Exception:
+            ask_step(uid, f"دسترسی به {esc(destination)} ممکن نیست؛ آیدی و ادمین بودن ربات را بررسی کنید.")
+            return
 
     now = time.time()
     data = {
@@ -868,6 +920,9 @@ def create_giveaway(message, state):
         "owner_first_name": getattr(message.from_user, "first_name", "") or "",
         "title": state["title"],
         "channel": channel,
+        "channels": channels,
+        "channel_message_ids": [],
+        "announcement_text": state.get("announcement_text", ""),
         "duration": state["duration"],
         "created_at": now,
         "ends_at": now + state["duration"],
@@ -885,11 +940,21 @@ def create_giveaway(message, state):
     }
     result = giveaways_col.insert_one(data)
     data["_id"] = result.inserted_id
+    posted = []
     try:
-        post_giveaway(data)
+        for destination in channels:
+            sent = bot.send_message(destination, (esc(data.get("announcement_text", "")).strip() + "\n\n" if data.get("announcement_text") else "") + build_giveaway_text(data), parse_mode="HTML", reply_markup=giveaway_keyboard(data), disable_web_page_preview=True)
+            posted.append({"chat_id": destination, "message_id": sent.message_id})
+        giveaways_col.update_one({"_id": result.inserted_id}, {"$set": {"channel_message_ids": posted}})
+        data["channel_message_ids"] = posted
     except Exception as exc:
+        for post in posted:
+            try:
+                bot.delete_message(post["chat_id"], post["message_id"])
+            except Exception:
+                pass
         giveaways_col.delete_one({"_id": result.inserted_id})
-        ask_step(uid, f"❌ ارسال قرعه‌کشی به کانال انجام نشد:\n<code>{esc(exc)}</code>")
+        ask_step(uid, f"❌ ارسال قرعه‌کشی به یکی از مقصدها انجام نشد:\n<code>{esc(exc)}</code>")
         return
     clear_state(uid)
     ask_step(uid, "✅ قرعه‌کشی ساخته و در کانال منتشر شد.", main_menu(uid))
