@@ -401,13 +401,22 @@ def finish_giveaway(gw, force=False):
             "winners": winner_ids
         }}
     )
-    winner_lines = "\n".join(
+    winner_lines = "\\n".join(
         f"{i}. <a href='tg://user?id={p['user_id']}'>{esc(p.get('first_name', 'کاربر'))}</a>"
         for i, p in enumerate(winners, 1)
     ) or "برنده‌ای انتخاب نشد."
+    organizer_username = (gw.get("owner_username") or "").lstrip("@")
+    organizer_id = str(gw.get("owner_id", ""))
+    if organizer_username:
+        organizer_contact = f"<a href='https://t.me/{esc(organizer_username)}'>@{esc(organizer_username)}</a>"
+    elif organizer_id:
+        organizer_contact = f"<a href='tg://user?id={esc(organizer_id)}'>پیام خصوصی برگزارکننده</a>"
+    else:
+        organizer_contact = "اطلاعات تماس برگزارکننده ثبت نشده است."
     announcement = (
         f"🏁 <b>قرعه‌کشی «{esc(gw['title'])}» به پایان رسید.</b>\n\n"
-        f"🏆 <b>لیست برندگان:</b>\n{winner_lines}"
+        f"🏆 <b>لیست برندگان:</b>\n{winner_lines}\n\n"
+        f"📩 <b>دریافت جایزه از برگزارکننده:</b> {organizer_contact}"
     )
     try:
         bot.send_message(gw["channel"], announcement, parse_mode="HTML",
@@ -421,10 +430,10 @@ def finish_giveaway(gw, force=False):
         try:
             if person["user_id"] in winner_set:
                 message = (
-                    f"🎉 <b>تبریک {esc(person.get('first_name', ''))}!</b>\n\n"
-                    f"شما در قرعه‌کشی «{esc(gw['title'])}» برنده شدید.\n\n"
-                    f"🏆 <b>لیست برندگان:</b>\n{winner_lines}\n\n"
-                    f"برای دریافت جایزه با برگزارکننده تماس بگیرید."
+                    f"🎉 <b>تبریک! شما برنده شدید!</b>\n\n"
+                    f"شما در قرعه‌کشی «{esc(gw['title'])}» برنده شدید. 🏆\n\n"
+                    f"<b>لیست برندگان:</b>\n{winner_lines}\n\n"
+                    f"📩 برای دریافت جایزه به برگزارکننده پیام بدهید: {organizer_contact}"
                 )
             else:
                 message = (
@@ -465,7 +474,8 @@ def start_creation(message):
     ask_step(
         user_id,
         "🎁 <b>نام قرعه‌کشی را وارد کنید:</b>\n\n"
-        "مثال: <code>قرعه‌کشی ویژه ۵۰۰ تون</code>",
+        "مثال: <code>قرعه‌کشی گیفت تلگرام</code>، "
+        "<code>قرعه‌کشی تون</code> یا <code>قرعه‌کشی جایزه نقدی</code>",
         ui_keyboard([[ ("❌ لغو", "danger") ]], include_back=True)
     )
 
@@ -502,7 +512,8 @@ def ask_create_step(user_id, state):
     step = state["step"]
     prompts = {
         "duration": ("⏳ <b>مدت زمان قرعه‌کشی را انتخاب کنید یا دستی بنویسید.</b>\n"
-                     "مثال: <code>4 ساعت</code> یا <code>30 دقیقه</code>", duration_choices()),
+                     "مثال: <code>۱ ساعت</code>، <code>۲ ساعت</code>، "
+                     "<code>۱۲ ساعت</code> یا <code>۱ روز</code>", duration_choices()),
         "min": ("👥 <b>حداقل تعداد شرکت‌کننده برای برگزار شدن قرعه‌کشی؟</b>", numeric_choices("limit")),
         "max": ("👥 <b>حداکثر تعداد شرکت‌کننده؟</b>", numeric_choices("limit")),
         "lock_count": ("🔒 <b>چند کانال جوین اجباری داشته باشد؟</b>", numeric_choices("lock_count")),
@@ -531,12 +542,12 @@ def handle_creation_message(message, state):
 
     if step == "duration":
         if text == "✏️ وارد کردن دستی":
-            ask_step(uid, "مدت را بنویسید؛ مثال: <code>2 ساعت</code> یا <code>45 دقیقه</code>.")
+            ask_step(uid, "مدت را بنویسید؛ مثال: <code>۱ ساعت</code>، <code>۲ ساعت</code> یا <code>۱ روز</code>.")
             state["step"] = "duration_manual"
             return
         seconds = parse_duration(text)
         if not seconds or seconds < 60:
-            ask_step(uid, "زمان نامعتبر است. حداقل زمان ۱ دقیقه است؛ مثال: <code>2 ساعت</code>.")
+            ask_step(uid, "زمان نامعتبر است. حداقل زمان ۱ دقیقه است؛ مثال: <code>۱ ساعت</code> یا <code>۱ روز</code>.")
             return
         state["duration"] = seconds
         state["step"] = "prize"
@@ -546,7 +557,7 @@ def handle_creation_message(message, state):
     if step == "duration_manual":
         seconds = parse_duration(text)
         if not seconds or seconds < 60:
-            ask_step(uid, "زمان نامعتبر است؛ مثال: <code>2 ساعت</code>.")
+            ask_step(uid, "زمان نامعتبر است؛ مثال: <code>۱ ساعت</code> یا <code>۱ روز</code>.")
             return
         state["duration"] = seconds
         state["step"] = "prize"
@@ -567,9 +578,13 @@ def handle_creation_message(message, state):
             ask_step(uid, "یکی از گزینه‌های نمایش‌داده‌شده را انتخاب کنید.")
             return
         state["prize_type"] = text
-        state["prize_text"] = mapping[text]
-        state["step"] = "min"
-        ask_create_step(uid, state)
+        state["step"] = "prize_text"
+        ask_step(
+            uid,
+            "🎁 <b>مقدار جایزه برنده را به‌صورت دستی وارد کنید و توضیح دهید.</b>\n\n"
+            "مثال: <code>۳ عدد گیفت تلگرام مدل پلِین</code> یا "
+            "<code>۲ تون (TON)</code> یا <code>یک NFT از مجموعه ...</code>"
+        )
         return
 
     if step == "prize_custom":
@@ -577,6 +592,14 @@ def handle_creation_message(message, state):
             ask_step(uid, "توضیح جایزه باید بین ۱ تا ۲۵۰ کاراکتر باشد.")
             return
         state["prize_type"] = "custom"
+        state["step"] = "prize_text"
+        ask_step(uid, "مقدار جایزه و توضیحات آن را به‌صورت دستی وارد کنید؛ حداکثر ۲۵۰ کاراکتر.")
+        return
+
+    if step == "prize_text":
+        if not text or len(text) > 250:
+            ask_step(uid, "توضیح جایزه باید بین ۱ تا ۲۵۰ کاراکتر باشد.")
+            return
         state["prize_text"] = text
         state["step"] = "min"
         ask_create_step(uid, state)
@@ -746,6 +769,8 @@ def create_giveaway(message, state):
     now = time.time()
     data = {
         "owner_id": str(uid),
+        "owner_username": getattr(message.from_user, "username", None),
+        "owner_first_name": getattr(message.from_user, "first_name", "") or "",
         "title": state["title"],
         "channel": channel,
         "duration": state["duration"],
@@ -911,6 +936,12 @@ def start_handler(message):
             if len(values) == 2:
                 join_giveaway(message, values[0], values[1])
                 return
+    # حذف کیبورد قدیمیِ زیر کادر چت؛ منوی اصلی فقط Inline باقی می‌ماند.
+    bot.send_message(
+        message.chat.id,
+        " ",
+        reply_markup=types.ReplyKeyboardRemove()
+    )
     bot.send_message(
         message.chat.id,
         f"سلام {esc(message.from_user.first_name)} عزیز! 👋\nبه ربات قرعه‌کشی تستون خوش آمدید.",
@@ -928,6 +959,7 @@ def callback_handler(call):
     if data == "ui_back":
         clear_state(uid)
         bot.answer_callback_query(call.id)
+        bot.send_message(call.message.chat.id, " ", reply_markup=types.ReplyKeyboardRemove())
         bot.send_message(call.message.chat.id, "🏠 صفحه اصلی:", reply_markup=main_menu(uid))
         return
 
