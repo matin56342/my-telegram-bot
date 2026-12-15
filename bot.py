@@ -64,7 +64,8 @@ def ui_keyboard(rows, include_back=True):
                 label, color = item
             else:
                 label, color = item, "primary"
-            buttons.append(ui_button(label, "ui|" + label, color))
+            callback = {"🔴 خاموش کردن ربات": "admin_bot_off", "🟢 روشن کردن ربات": "admin_bot_on"}.get(label, "ui|" + label)
+            buttons.append(ui_button(label, callback, color))
         if buttons:
             kb.row(*buttons)
     if include_back:
@@ -101,6 +102,28 @@ def is_admin(user_id):
     return str(user_id) == str(ADMIN_USER_ID)
 
 
+def is_bot_enabled():
+    """وضعیت روشن/خاموش ربات را از دیتابیس می‌خواند؛ پیش‌فرض روشن است."""
+    setting = settings_col.find_one({"_id": "bot_enabled"})
+    return setting.get("value", True) if setting else True
+
+
+def set_bot_enabled(enabled):
+    settings_col.update_one(
+        {"_id": "bot_enabled"},
+        {"$set": {"value": bool(enabled), "updated_at": time.time()}},
+        upsert=True
+    )
+
+
+def maintenance_message():
+    return (
+        "🛠 <b>ربات موقتاً در حال به‌روزرسانی است.</b>\n\n"
+        "در حال حاضر امکان استفاده از خدمات وجود ندارد.\n"
+        "لطفاً کمی بعد دوباره مراجعه کنید. 🌱"
+    )
+
+
 def main_menu(user_id):
     rows = [
         [("🎁 ساخت قرعه‌کشی", "success"), ("🗂 مدیریت قرعه‌کشی‌های من", "primary")],
@@ -109,6 +132,9 @@ def main_menu(user_id):
     ]
     if is_admin(user_id):
         rows.append([("📊 آمار کلی", "primary")])
+        status_label = "🟢 روشن کردن ربات" if not is_bot_enabled() else "🔴 خاموش کردن ربات"
+        status_color = "success" if not is_bot_enabled() else "danger"
+        rows.append([(status_label, status_color)])
     return ui_keyboard(rows, include_back=False)
 
 
@@ -907,6 +933,9 @@ def join_giveaway(message, giveaway_id, referrer_id=None):
 @bot.message_handler(commands=["start"])
 def start_handler(message):
     save_user(message.from_user)
+    if not is_bot_enabled() and not is_admin(message.from_user.id):
+        bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
+        return
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) > 1:
         payload = parts[1]
@@ -964,6 +993,26 @@ def start_handler(message):
 def callback_handler(call):
     uid = call.from_user.id
     data = call.data or ""
+
+    if data in ("admin_bot_off", "admin_bot_on"):
+        if not is_admin(uid):
+            bot.answer_callback_query(call.id, "دسترسی مدیریت ندارید.", show_alert=True)
+            return
+        enabled = data == "admin_bot_on"
+        set_bot_enabled(enabled)
+        bot.answer_callback_query(call.id, "ربات روشن شد." if enabled else "ربات خاموش شد.")
+        bot.send_message(
+            call.message.chat.id,
+            "🟢 <b>ربات با موفقیت روشن شد.</b>" if enabled else
+            "🔴 <b>ربات خاموش شد.</b>\n\nکاربران تا زمان روشن‌شدن مجدد، پیام وضعیت تعمیرات را دریافت می‌کنند.",
+            parse_mode="HTML",
+            reply_markup=main_menu(uid)
+        )
+        return
+
+    if not is_bot_enabled() and not is_admin(uid):
+        bot.answer_callback_query(call.id, "ربات موقتاً غیرفعال است.", show_alert=True)
+        return
 
     if data == "ui_back":
         clear_state(uid)
@@ -1074,6 +1123,21 @@ def message_handler(message):
     uid = message.from_user.id
     text = (message.text or "").strip()
     save_user(message.from_user)
+
+    if text in ("🔴 خاموش کردن ربات", "🟢 روشن کردن ربات") and is_admin(uid):
+        enabled = text == "🟢 روشن کردن ربات"
+        set_bot_enabled(enabled)
+        bot.send_message(
+            message.chat.id,
+            "🟢 <b>ربات با موفقیت روشن شد.</b>" if enabled else
+            "🔴 <b>ربات خاموش شد.</b>\n\nکاربران تا زمان روشن‌شدن مجدد، پیام وضعیت تعمیرات را دریافت می‌کنند.",
+            parse_mode="HTML", reply_markup=main_menu(uid)
+        )
+        return
+
+    if not is_bot_enabled() and not is_admin(uid):
+        bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
+        return
 
     if text == "❌ لغو":
         previous_state = state_of(uid) or {}
