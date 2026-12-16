@@ -276,7 +276,7 @@ def build_giveaway_text(gw):
     if gw.get("required_channels"):
         text += "\n🔒 <b>عضویت اجباری:</b>\n"
         text += "\n".join(f"• {esc(ch)}" for ch in gw["required_channels"]) + "\n"
-    if gw.get("ticket_system_enabled") and gw.get("status") == "active":
+    if gw.get("ticket_system_enabled") and gw.get("status") == "active" and gw.get("challenge") != "hybrid":
         text += "\n🎟️ <b>امکان خرید تیکت با استارز تلگرام</b>\n"
     if gw.get("status") == "active":
         text += "\nبرای شرکت از دکمه‌های زیر استفاده کنید."
@@ -618,6 +618,9 @@ def ask_step(chat_id, text, markup=None):
 
 
 def _build_confirm_summary(state):
+    ticket_line = ""
+    if state.get("challenge") != "hybrid":
+        ticket_line = f"سیستم خرید تیکت: {'فعال ✅' if state.get('ticket_enabled') else 'غیرفعال ❌'}\n"
     return (
         "📋 <b>بررسی اطلاعات قرعه‌کشی</b>\n\n"
         f"نام: {esc(state['title'])}\n"
@@ -629,7 +632,7 @@ def _build_confirm_summary(state):
         f"نوع چالش: {_challenge_state_label(state)}\n"
         f"تعداد کل برنده: {state['num_winners']}\n"
         f"سقف رفرال: {state['referral_cap'] if state['referral_cap'] is not None else 'بی‌نهایت'}\n"
-        f"سیستم خرید تیکت: {'فعال ✅' if state.get('ticket_enabled') else 'غیرفعال ❌'}\n"
+        f"{ticket_line}"
         f"کانال‌های انتشار: {', '.join(state.get('publish_channels', [])) or 'ندارد'}\n\n"
         "برای ساخت، «✅ تایید» را بزنید."
     )
@@ -681,6 +684,8 @@ def go_to_previous_creation_step(user_id, call):
         target = "lock_count"
     else:
         target = previous.get(step)
+        if step == "announce_text" and state.get("challenge") == "hybrid":
+            target = "channel_name"
     if not target:
         bot.answer_callback_query(call.id, "در اولین مرحله هستید.")
         return
@@ -1114,7 +1119,11 @@ def handle_creation_message(message, state):
         if state["channel_index"] < state["publish_count"]:
             ask_step(uid, f"📢 <b>آیدی مقصد شماره {state['channel_index'] + 1} از {state['publish_count']} را بفرستید.</b>\nربات باید در آن ادمین باشد.")
         else:
-            state["step"] = "ticket_enabled"
+            if state.get("challenge") == "hybrid":
+                state["ticket_enabled"] = False
+                state["step"] = "announce_text"
+            else:
+                state["step"] = "ticket_enabled"
             ask_create_step(uid, state)
         return
 
@@ -1202,7 +1211,7 @@ def create_giveaway(message, state):
         "challenge": state["challenge"],
         "num_winners": state["num_winners"],
         "referral_cap": state["referral_cap"],
-        "ticket_system_enabled": bool(state.get("ticket_enabled", False)),
+        "ticket_system_enabled": bool(state.get("ticket_enabled", False)) and state.get("challenge") != "hybrid",
         "status": "active",
         "winners": [],
         "broadcast_count": 0
@@ -1306,7 +1315,7 @@ def show_account(message):
 
 def build_join_keyboard(gw, giveaway_id, uid):
     keyboard = None
-    if gw.get("ticket_system_enabled"):
+    if gw.get("ticket_system_enabled") and gw.get("challenge") != "hybrid":
         keyboard = types.InlineKeyboardMarkup(row_width=1)
         keyboard.add(ui_button("🎟️ خرید تیکت", f"buyticket_{giveaway_id}", "success"))
     return keyboard
@@ -1437,6 +1446,9 @@ def pre_checkout_handler(q):
     if not gw.get("ticket_system_enabled"):
         bot.answer_pre_checkout_query(q.id, ok=False, error_message="سیستم خرید تیکت فعال نیست.")
         return
+    if gw.get("challenge") == "hybrid":
+        bot.answer_pre_checkout_query(q.id, ok=False, error_message="خرید تیکت برای این قرعه‌کشی فعال نیست.")
+        return
     if gw.get("status") != "active":
         bot.answer_pre_checkout_query(q.id, ok=False, error_message="این قرعه‌کشی فعال نیست.")
         return
@@ -1466,10 +1478,16 @@ def handle_successful_payment(message):
             bot.send_message(message.chat.id, "❌ شما در این قرعه‌کشی شرکت نکرده‌اید.")
             return
 
-        participants_col.update_one(
-            {"giveaway_id": gid, "user_id": uid},
-            {"$inc": {"tickets": count}}
-        )
+        if gw.get("challenge") == "referrals":
+            participants_col.update_one(
+                {"giveaway_id": gid, "user_id": uid},
+                {"$inc": {"tickets": count, "referrals": count}}
+            )
+        else:
+            participants_col.update_one(
+                {"giveaway_id": gid, "user_id": uid},
+                {"$inc": {"tickets": count}}
+            )
         giveaways_col.update_one({"_id": ObjectId(gid)}, {"$inc": {"total_tickets": count}})
 
         update_giveaway_post(get_giveaway(gid))
@@ -1477,11 +1495,15 @@ def handle_successful_payment(message):
         new_p = participants_col.find_one({"giveaway_id": gid, "user_id": uid}) or {}
         kb = types.InlineKeyboardMarkup(row_width=1)
         kb.add(ui_button("🎟️ خرید تیکت بیشتر", f"buyticket_{gid}", "success"))
+        extra_line = ""
+        if gw.get("challenge") == "referrals":
+            extra_line = f"📊 <b>مجموع رفرال شما:</b> {new_p.get('referrals', 0)}\n"
         bot.send_message(
             message.chat.id,
             f"✅ <b>پرداخت موفق!</b>\n\n"
             f"🎟️ <b>{count} تیکت</b> به شما اضافه شد.\n"
-            f"📊 مجموع تیکت‌های شما: <b>{new_p.get('tickets', 0)}</b>\n\n"
+            f"📊 مجموع تیکت‌های شما: <b>{new_p.get('tickets', 0)}</b>\n"
+            f"{extra_line}\n"
             f"🍀 شانس برد شما بیشتر شد!",
             parse_mode="HTML",
             reply_markup=kb
@@ -1587,6 +1609,9 @@ def callback_handler(call):
             if not gw.get("ticket_system_enabled"):
                 bot.answer_callback_query(call.id, "سیستم خرید تیکت فعال نیست.", show_alert=True)
                 return
+            if gw.get("challenge") == "hybrid":
+                bot.answer_callback_query(call.id, "خرید تیکت برای این قرعه‌کشی فعال نیست.", show_alert=True)
+                return
             if gw.get("status") != "active":
                 bot.answer_callback_query(call.id, "این قرعه‌کشی فعال نیست.", show_alert=True)
                 return
@@ -1609,7 +1634,6 @@ def callback_handler(call):
                 print("send_invoice error:", exc)
                 bot.send_message(call.message.chat.id, "❌ خطا در ایجاد فاکتور پرداخت.")
             return
-        # buyticket_{gid}
         gid = data[len("buyticket_"):]
         gw = get_giveaway(gid)
         if not gw:
@@ -1617,6 +1641,9 @@ def callback_handler(call):
             return
         if not gw.get("ticket_system_enabled"):
             bot.answer_callback_query(call.id, "سیستم خرید تیکت فعال نیست.", show_alert=True)
+            return
+        if gw.get("challenge") == "hybrid":
+            bot.answer_callback_query(call.id, "خرید تیکت برای این قرعه‌کشی فعال نیست.", show_alert=True)
             return
         if gw.get("status") != "active":
             bot.answer_callback_query(call.id, "این قرعه‌کشی فعال نیست.", show_alert=True)
@@ -1630,11 +1657,15 @@ def callback_handler(call):
             kb.add(ui_button(f"{i} تیکت ({i} ⭐)", f"buyticket_pay_{gid}_{i}", "primary"))
         kb.row(ui_button("❌ لغو", "buyticket_cancel", "danger"))
         bot.answer_callback_query(call.id)
+        extra_info = ""
+        if gw.get("challenge") == "referrals":
+            extra_info = f"📊 <b>رفرال‌های فعلی شما:</b> {p.get('referrals', 0)}\n"
         bot.send_message(
             call.message.chat.id,
             f"🎟️ <b>خرید تیکت</b>\n\n"
             f"🎁 <b>قرعه‌کشی:</b> {esc(gw.get('title', ''))}\n"
             f"🎫 <b>تیکت‌های فعلی شما:</b> {p.get('tickets', 1)}\n"
+            f"{extra_info}"
             f"💰 <b>قیمت هر تیکت:</b> 1 استارز ⭐\n\n"
             f"💡 <i>تیکت بیشتر = شانس بیشتر!</i>\n\n"
             f"تعداد تیکت موردنظر را انتخاب کنید:",
@@ -1924,9 +1955,11 @@ def message_handler(message):
             "🎯 <b>انواع چالش:</b>\n"
             "• 🎲 <b>رندوم:</b> انتخاب برنده بر اساس شانس (تیکت‌ها).\n"
             "• 👥 <b>بیشترین رفرال:</b> برنده(ها) کسانی که بیشترین رفرال را دارند.\n"
-            "• 🔀 <b>ترکیبی:</b> هم برنده بیشترین رفرال و هم برنده شانسی (هر دو با هم اعلام می‌شوند).\n\n"
+            "• 🔀 <b>ترکیبی:</b> هم برنده بیشترین رفرال و هم برنده شانسی (هر دو با هم اعلام می‌شوند). خرید تیکت در این نوع غیرفعال است.\n\n"
             "🎟️ <b>سیستم خرید تیکت:</b>\n"
-            "اگر برگزارکننده فعال کرده باشد، شرکت‌کنندگان می‌توانند با پرداخت استارز تلگرام، تیکت بیشتری بخرند و شانس بردشان را افزایش دهند. هر تیکت = 1 استارز.\n\n"
+            "اگر برگزارکننده فعال کرده باشد، شرکت‌کنندگان می‌توانند با پرداخت استارز تلگرام، تیکت بیشتری بخرند و شانس بردشان را افزایش دهند. هر تیکت = 1 استارز.\n"
+            "• در چالش رندوم: خرید تیکت فقط شانس برد را افزایش می‌دهد.\n"
+            "• در چالش بیشترین رفرال: خرید تیکت هم رفرال و هم شانس برد را افزایش می‌دهد.\n\n"
             "👥 <b>۲. شرکت در قرعه‌کشی</b>\n"
             "از بخش قرعه‌کشی‌های برگزارشده، یک مورد فعال را انتخاب و دکمه شرکت را بزن. اگر عضویت در کانال‌هایی اجباری باشد، ابتدا عضو شو و سپس عضویتت را بررسی کن.\n\n"
             "🔗 <b>۳. دعوت دوستان و تیکت</b>\n"
