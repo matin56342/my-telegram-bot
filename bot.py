@@ -11,7 +11,6 @@ from pymongo import MongoClient
 from bson.objectid import ObjectId
 from keep_alive import keep_alive
 
-# -------------------- تنظیمات --------------------
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 MONGO_URI = os.environ.get("MONGO_URI")
 if not TOKEN:
@@ -23,6 +22,14 @@ bot = telebot.TeleBot(TOKEN)
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "SPIDER_FF1"
 GLOBAL_REQUIRED_CHANNELS = ["@testhon_arz", "@Win_Ton_Ch"]
+
+DEFAULT_ANNOUNCEMENT_TEXT = (
+    "🎉 <b>قرعه‌کشی جدید!</b>\n\n"
+    "فرصتت رو از دست نده، با شرکت در این قرعه‌کشی شانست رو برای برنده شدن امتحان کن! 🏆\n\n"
+    "🎯 برای شرکت، روی دکمه «شرکت در قرعه‌کشی» زیر پیام بزن و اگر عضویت اجباری بود، در کانال‌ها عضو شو.\n"
+    "🎟️ با دعوت دوستان یا خرید تیکت، شانست رو بیشتر کن!\n\n"
+    "⏰ فرصت محدود، پس عجله کن! 🚀"
+)
 
 client = MongoClient(
     MONGO_URI,
@@ -42,7 +49,6 @@ BOT_USERNAME = ""
 
 
 def ui_button(text, callback_data, color="primary"):
-    """ساخت دکمه شیشه‌ای رنگی؛ در نسخه‌های قدیمی‌تر کتابخانه بدون رنگ می‌سازد."""
     try:
         return types.InlineKeyboardButton(text, callback_data=callback_data, style=color)
     except TypeError:
@@ -74,7 +80,6 @@ def ui_keyboard(rows, include_back=True):
     return kb
 
 
-# -------------------- ابزارهای عمومی --------------------
 def esc(value):
     return escape(str(value if value is not None else ""))
 
@@ -104,7 +109,6 @@ def is_admin(user_id):
 
 
 def is_bot_enabled():
-    """وضعیت روشن/خاموش ربات را از دیتابیس می‌خواند؛ پیش‌فرض روشن است."""
     setting = settings_col.find_one({"_id": "bot_enabled"})
     return setting.get("value", True) if setting else True
 
@@ -233,6 +237,17 @@ def participant_count(giveaway_id):
     return participants_col.count_documents({"giveaway_id": str(giveaway_id)})
 
 
+def challenge_label(gw):
+    challenge = gw.get("challenge", "random")
+    if challenge == "hybrid":
+        ref_n = int(gw.get("referral_winners", 1))
+        rnd_n = int(gw.get("random_winners", 1))
+        return f"قرعه ترکیبی ({ref_n} رفرال + {rnd_n} رندوم)"
+    if challenge == "referrals":
+        return "بیشترین رفرال"
+    return "قرعه‌کشی شانسی"
+
+
 def build_giveaway_text(gw):
     gid = str(gw["_id"])
     count = participant_count(gid)
@@ -247,12 +262,11 @@ def build_giveaway_text(gw):
         "cancelled": "❌ لغو شده",
         "not_started": "⚠️ به حداقل نفرات نرسید"
     }
-    challenge = "قرعه‌کشی شانسی" if gw["challenge"] == "random" else "بیشترین رفرال"
     prize = esc(gw.get("prize_text", ""))
     text = (
         f"🎁 <b>{esc(gw['title'])}</b>\n\n"
         f"🏆 <b>جایزه:</b> {prize}\n"
-        f"🎯 <b>نوع چالش:</b> {challenge}\n"
+        f"🎯 <b>نوع چالش:</b> {challenge_label(gw)}\n"
         f"👥 <b>شرکت‌کنندگان:</b> {count}\n"
         f"📉 <b>حداقل نفرات:</b> {minimum}\n"
         f"📈 <b>حداکثر نفرات:</b> {maximum}\n"
@@ -262,11 +276,29 @@ def build_giveaway_text(gw):
     if gw.get("required_channels"):
         text += "\n🔒 <b>عضویت اجباری:</b>\n"
         text += "\n".join(f"• {esc(ch)}" for ch in gw["required_channels"]) + "\n"
+    if gw.get("ticket_system_enabled") and gw.get("status") == "active":
+        text += "\n🎟️ <b>امکان خرید تیکت با استارز تلگرام</b>\n"
     if gw.get("status") == "active":
         text += "\nبرای شرکت از دکمه‌های زیر استفاده کنید."
     else:
         text += f"\n<b>وضعیت:</b> {status_labels.get(gw.get('status'), gw.get('status'))}"
-        if gw.get("winners"):
+        if gw.get("challenge") == "hybrid" and (gw.get("referral_winner_ids") or gw.get("random_winner_ids")):
+            ref_ids = gw.get("referral_winner_ids") or []
+            rnd_ids = gw.get("random_winner_ids") or []
+            if ref_ids:
+                text += "\n\n🏆 <b>برندگان بر اساس رفرال:</b>\n"
+                for i, wid in enumerate(ref_ids, 1):
+                    p = participants_col.find_one({"giveaway_id": gid, "user_id": str(wid)}) or {}
+                    name = esc(p.get("first_name") or "کاربر")
+                    refs = p.get("referrals", 0)
+                    text += f"{i}. <a href='tg://user?id={wid}'>{name}</a> ({refs} رفرال)\n"
+            if rnd_ids:
+                text += "\n🎲 <b>برندگان شانسی:</b>\n"
+                for i, wid in enumerate(rnd_ids, 1):
+                    p = participants_col.find_one({"giveaway_id": gid, "user_id": str(wid)}) or {}
+                    name = esc(p.get("first_name") or "کاربر")
+                    text += f"{i}. <a href='tg://user?id={wid}'>{name}</a>\n"
+        elif gw.get("winners"):
             text += "\n\n🏆 <b>برندگان:</b>\n"
             for index, winner_id in enumerate(gw["winners"], 1):
                 p = participants_col.find_one({
@@ -309,7 +341,7 @@ def post_giveaway(gw):
 def update_giveaway_post(gw):
     if not gw:
         return
-    text = (esc(gw.get("announcement_text", "")).strip() + "\n\n" if gw.get("announcement_text") else "") + build_giveaway_text(gw)
+    text = (gw.get("announcement_text", "").strip() + "\n\n" if gw.get("announcement_text") else "") + build_giveaway_text(gw)
     posts = gw.get("channel_message_ids") or ([{"chat_id": gw.get("channel"), "message_id": gw.get("channel_message_id")}] if gw.get("channel_message_id") else [])
     for post in posts:
         try:
@@ -344,27 +376,28 @@ def add_participant(gw, user, referred_by=None):
     })
 
     if referred_by and referred_by != uid:
-        # هر شرکت‌کننده فقط یک‌بار می‌تواند از طریق این ثبت‌نام برای معرف تیکت بسازد؛
-        # چون سند شرکت‌کننده فقط یک‌بار درج می‌شود، تکرار /start پاداش تکراری نمی‌دهد.
         referrer = participants_col.find_one({"giveaway_id": gid, "user_id": str(referred_by)})
         if referrer:
-            participants_col.update_one(
-                {"giveaway_id": gid, "user_id": str(referred_by)},
-                {"$inc": {"referrals": 1, "referral_tickets": 1, "tickets": 1}}
-            )
-            try:
-                refreshed_referrer = participants_col.find_one(
-                    {"giveaway_id": gid, "user_id": str(referred_by)}
-                ) or {}
-                bot.send_message(
-                    int(referred_by),
-                    f"🎉 یک نفر با لینک اختصاصی شما وارد قرعه‌کشی «{esc(gw.get('title', ''))}» شد.\n"
-                    f"🎟️ یک تیکت به شما اضافه شد.\n"
-                    f"📊 مجموع تیکت‌های شما در این قرعه‌کشی: {refreshed_referrer.get('tickets', 1)}",
-                    parse_mode="HTML"
+            cap = gw.get("referral_cap")
+            current_referral_tickets = int(referrer.get("referral_tickets", 0))
+            if cap is None or current_referral_tickets < int(cap):
+                participants_col.update_one(
+                    {"giveaway_id": gid, "user_id": str(referred_by)},
+                    {"$inc": {"referrals": 1, "referral_tickets": 1, "tickets": 1}}
                 )
-            except Exception as exc:
-                print("referral notification:", referred_by, exc)
+                try:
+                    refreshed_referrer = participants_col.find_one(
+                        {"giveaway_id": gid, "user_id": str(referred_by)}
+                    ) or {}
+                    bot.send_message(
+                        int(referred_by),
+                        f"🎉 یک نفر با لینک اختصاصی شما وارد قرعه‌کشی «{esc(gw.get('title', ''))}» شد.\n"
+                        f"🎟️ یک تیکت به شما اضافه شد.\n"
+                        f"📊 مجموع تیکت‌های شما در این قرعه‌کشی: {refreshed_referrer.get('tickets', 1)}",
+                        parse_mode="HTML"
+                    )
+                except Exception as exc:
+                    print("referral notification:", referred_by, exc)
         else:
             print(f"referral not credited: referrer {referred_by} is not a participant in giveaway {gid}")
     updated = get_giveaway(gid)
@@ -377,15 +410,55 @@ def choose_winners(gw):
     people = list(participants_col.find({"giveaway_id": gid}))
     if not people:
         return []
-    number = min(int(gw.get("num_winners", 1)), len(people))
-    winners = []
-    if gw["challenge"] == "referrals":
+    challenge = gw.get("challenge", "random")
+
+    if challenge == "referrals":
+        number = min(int(gw.get("num_winners", 1)), len(people))
         people.sort(key=lambda p: (p.get("referrals", 0), p.get("tickets", 1)), reverse=True)
         return people[:number]
 
+    if challenge == "hybrid":
+        ref_wanted = int(gw.get("referral_winners", 1))
+        rnd_wanted = int(gw.get("random_winners", 1))
+        ref_wanted = max(0, ref_wanted)
+        rnd_wanted = max(0, rnd_wanted)
+
+        ref_pool = sorted(
+            people,
+            key=lambda p: (p.get("referrals", 0), p.get("tickets", 1)),
+            reverse=True
+        )
+        referral_winners = ref_pool[:min(ref_wanted, len(ref_pool))]
+        referral_ids = {str(p["user_id"]) for p in referral_winners}
+
+        remaining = [p for p in people if str(p["user_id"]) not in referral_ids]
+        random_winners = []
+        pool = remaining[:]
+        for _ in range(min(rnd_wanted, len(pool))):
+            if not pool:
+                break
+            total = sum(max(1, int(p.get("tickets", 1))) for p in pool)
+            if total <= 0:
+                break
+            roll = secrets.randbelow(total)
+            cursor = 0
+            for idx, person in enumerate(pool):
+                cursor += max(1, int(person.get("tickets", 1)))
+                if roll < cursor:
+                    random_winners.append(person)
+                    pool.pop(idx)
+                    break
+        return referral_winners + random_winners
+
+    number = min(int(gw.get("num_winners", 1)), len(people))
+    winners = []
     pool = people[:]
     for _ in range(number):
+        if not pool:
+            break
         total = sum(max(1, int(p.get("tickets", 1))) for p in pool)
+        if total <= 0:
+            break
         roll = secrets.randbelow(total)
         cursor = 0
         for index, person in enumerate(pool):
@@ -422,18 +495,17 @@ def finish_giveaway(gw, force=False):
 
     winners = choose_winners(gw)
     winner_ids = [p["user_id"] for p in winners]
-    giveaways_col.update_one(
-        {"_id": gw["_id"]},
-        {"$set": {
-            "status": "ended",
-            "ended_at": time.time(),
-            "winners": winner_ids
-        }}
-    )
-    winner_lines = "\n".join(
-        f"{i}. <a href='tg://user?id={p['user_id']}'>{esc(p.get('first_name', 'کاربر'))}</a>"
-        for i, p in enumerate(winners, 1)
-    ) or "برنده‌ای انتخاب نشد."
+    update_fields = {
+        "status": "ended",
+        "ended_at": time.time(),
+        "winners": winner_ids
+    }
+    if gw.get("challenge") == "hybrid":
+        ref_count = min(int(gw.get("referral_winners", 1)), len(winners))
+        update_fields["referral_winner_ids"] = [p["user_id"] for p in winners[:ref_count]]
+        update_fields["random_winner_ids"] = [p["user_id"] for p in winners[ref_count:]]
+    giveaways_col.update_one({"_id": gw["_id"]}, {"$set": update_fields})
+
     organizer_username = (gw.get("owner_username") or "").lstrip("@")
     organizer_id = str(gw.get("owner_id", ""))
     if organizer_username:
@@ -442,12 +514,37 @@ def finish_giveaway(gw, force=False):
         organizer_contact = f"<a href='tg://user?id={esc(organizer_id)}'>پیام خصوصی برگزارکننده</a>"
     else:
         organizer_contact = "اطلاعات تماس برگزارکننده ثبت نشده است."
+
+    if gw.get("challenge") == "hybrid":
+        ref_winners = winners[:int(gw.get("referral_winners", 1))]
+        rnd_winners = winners[int(gw.get("referral_winners", 1)):]
+        winner_lines = ""
+        if ref_winners:
+            winner_lines += "🏆 <b>برندگان بر اساس رفرال:</b>\n"
+            winner_lines += "\n".join(
+                f"{i}. <a href='tg://user?id={p['user_id']}'>{esc(p.get('first_name', 'کاربر'))}</a> ({p.get('referrals', 0)} رفرال)"
+                for i, p in enumerate(ref_winners, 1)
+            )
+            winner_lines += "\n"
+        if rnd_winners:
+            winner_lines += "\n🎲 <b>برندگان شانسی:</b>\n"
+            winner_lines += "\n".join(
+                f"{i}. <a href='tg://user?id={p['user_id']}'>{esc(p.get('first_name', 'کاربر'))}</a>"
+                for i, p in enumerate(rnd_winners, 1)
+            )
+        if not winner_lines:
+            winner_lines = "برنده‌ای انتخاب نشد."
+    else:
+        winner_lines = "\n".join(
+            f"{i}. <a href='tg://user?id={p['user_id']}'>{esc(p.get('first_name', 'کاربر'))}</a>"
+            for i, p in enumerate(winners, 1)
+        ) or "برنده‌ای انتخاب نشد."
+
     announcement = (
         f"🏁 <b>قرعه‌کشی «{esc(gw['title'])}» به پایان رسید.</b>\n\n"
-        f"🏆 <b>لیست برندگان:</b>\n{winner_lines}\n\n"
+        f"{winner_lines}\n\n"
         f"📩 <b>دریافت جایزه از برگزارکننده:</b> {organizer_contact}"
     )
-    # دکمه آمار در پست عمومی دیده می‌شود، اما محتوای آمار فقط به برگزارکننده ارسال می‌شود.
     stats_kb = types.InlineKeyboardMarkup(row_width=1)
     stats_kb.add(ui_button("📊 آمار کاربران قرعه‌کشی", f"stats_{gid}_0", "primary"))
     for destination in (gw.get("channels") or [gw.get("channel")]):
@@ -464,17 +561,30 @@ def finish_giveaway(gw, force=False):
     for person in participants:
         try:
             if person["user_id"] in winner_set:
-                message = (
-                    f"🎉 <b>تبریک! شما برنده شدید!</b>\n\n"
-                    f"شما در قرعه‌کشی «{esc(gw['title'])}» برنده شدید. 🏆\n\n"
-                    f"<b>لیست برندگان:</b>\n{winner_lines}\n\n"
-                    f"📩 برای دریافت جایزه به برگزارکننده پیام بدهید: {organizer_contact}"
-                )
+                if gw.get("challenge") == "hybrid":
+                    ref_winner_ids = {str(p["user_id"]) for p in winners[:int(gw.get("referral_winners", 1))]}
+                    if person["user_id"] in ref_winner_ids:
+                        win_type = "🏆 برنده بر اساس بیشترین رفرال"
+                    else:
+                        win_type = "🎲 برنده شانسی"
+                    message = (
+                        f"🎉 <b>تبریک! شما برنده شدید!</b>\n\n"
+                        f"شما در قرعه‌کشی «{esc(gw['title'])}» برنده شدید. {win_type}\n\n"
+                        f"<b>لیست برندگان:</b>\n{winner_lines}\n\n"
+                        f"📩 برای دریافت جایزه به برگزارکننده پیام بدهید: {organizer_contact}"
+                    )
+                else:
+                    message = (
+                        f"🎉 <b>تبریک! شما برنده شدید!</b>\n\n"
+                        f"شما در قرعه‌کشی «{esc(gw['title'])}» برنده شدید. 🏆\n\n"
+                        f"<b>لیست برندگان:</b>\n{winner_lines}\n\n"
+                        f"📩 برای دریافت جایزه به برگزارکننده پیام بدهید: {organizer_contact}"
+                    )
             else:
                 message = (
                     f"نتیجه قرعه‌کشی «{esc(gw['title'])}» اعلام شد.\n"
                     "این بار برنده نشدید؛ ممنون که شرکت کردید. 🌷\n\n"
-                    f"🏆 <b>لیست برندگان:</b>\n{winner_lines}"
+                    f"<b>لیست برندگان:</b>\n{winner_lines}"
                 )
             bot.send_message(int(person["user_id"]), message, parse_mode="HTML")
         except Exception as exc:
@@ -496,9 +606,7 @@ def giveaway_scheduler():
         time.sleep(15)
 
 
-# -------------------- ساخت قرعه‌کشی: مراحل --------------------
 def ask_step(chat_id, text, markup=None):
-    # در تمام مراحل ساخت، دکمه بازگشت به مرحله قبل نمایش داده می‌شود.
     if markup is None:
         markup = ui_keyboard([], include_back=False)
     try:
@@ -507,6 +615,33 @@ def ask_step(chat_id, text, markup=None):
     except Exception:
         markup = ui_keyboard([[ ("⬅️ مرحله قبل", "primary"), ("❌ لغو", "danger") ]], include_back=False)
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=markup)
+
+
+def _build_confirm_summary(state):
+    return (
+        "📋 <b>بررسی اطلاعات قرعه‌کشی</b>\n\n"
+        f"نام: {esc(state['title'])}\n"
+        f"زمان: {duration_text(state['duration'])}\n"
+        f"جایزه: {esc(state['prize_text'])}\n"
+        f"حداقل نفرات: {state['min_participants'] if state['min_participants'] is not None else 'بی‌نهایت'}\n"
+        f"حداکثر نفرات: {state['max_participants'] if state['max_participants'] is not None else 'بی‌نهایت'}\n"
+        f"کانال‌های قفل: {', '.join(state['required_channels']) or 'ندارد'}\n"
+        f"نوع چالش: {_challenge_state_label(state)}\n"
+        f"تعداد کل برنده: {state['num_winners']}\n"
+        f"سقف رفرال: {state['referral_cap'] if state['referral_cap'] is not None else 'بی‌نهایت'}\n"
+        f"سیستم خرید تیکت: {'فعال ✅' if state.get('ticket_enabled') else 'غیرفعال ❌'}\n"
+        f"کانال‌های انتشار: {', '.join(state.get('publish_channels', [])) or 'ندارد'}\n\n"
+        "برای ساخت، «✅ تایید» را بزنید."
+    )
+
+
+def _challenge_state_label(state):
+    challenge = state.get("challenge", "random")
+    if challenge == "hybrid":
+        return f"قرعه ترکیبی ({state.get('referral_winners', 1)} رفرال + {state.get('random_winners', 1)} رندوم)"
+    if challenge == "referrals":
+        return "بیشترین رفرال"
+    return "رندوم"
 
 
 def go_to_previous_creation_step(user_id, call):
@@ -524,7 +659,13 @@ def go_to_previous_creation_step(user_id, call):
         "challenge": "channel", "winners": "challenge",
         "winners_manual": "winners", "ref_cap": "winners",
         "ref_cap_manual": "ref_cap", "publish_count": "ref_cap",
-        "channel_name": "publish_count", "announce_text": "channel_name"
+        "channel_name": "publish_count", "ticket_enabled": "channel_name",
+        "announce_text": "ticket_enabled",
+        "confirm": "announce_text",
+        "hybrid_referral_winners": "challenge",
+        "hybrid_referral_winners_manual": "hybrid_referral_winners",
+        "hybrid_random_winners": "hybrid_referral_winners",
+        "hybrid_random_winners_manual": "hybrid_random_winners"
     }
     if step == "channel":
         idx = int(state.get("channel_index", 0))
@@ -565,6 +706,7 @@ def go_to_previous_creation_step(user_id, call):
     else:
         ask_create_step(user_id, state)
 
+
 def start_creation(message):
     user_id = message.from_user.id
     user_states[user_id] = {"flow": "create", "step": "title"}
@@ -591,7 +733,12 @@ def prize_choices():
 def challenge_choices():
     return ui_keyboard([[ ("🎲 انتخاب رندوم بر اساس شانس", "success") ],
                         [ ("👥 بیشترین تعداد رفرال", "primary") ],
+                        [ ("🔀 قرعه ترکیبی (رفرال + رندوم)", "primary") ],
                         [ ("❌ لغو", "danger") ]])
+
+
+def ticket_system_choices():
+    return ui_keyboard([[("✅ بله", "success"), ("❌ خیر", "danger")]])
 
 
 def numeric_choices(kind):
@@ -606,6 +753,11 @@ def numeric_choices(kind):
     return ui_keyboard(rows)
 
 
+def hybrid_count_choices():
+    return ui_keyboard([["1", "2", "3", "5", "10"],
+                        [("✏️ تایپ دستی", "primary"), ("❌ لغو", "danger")]])
+
+
 def ask_create_step(user_id, state):
     step = state["step"]
     prompts = {
@@ -616,11 +768,47 @@ def ask_create_step(user_id, state):
         "min": ("👥 <b>حداقل تعداد شرکت‌کننده برای برگزار شدن قرعه‌کشی؟</b>", numeric_choices("limit")),
         "max": ("👥 <b>حداکثر تعداد شرکت‌کننده؟</b>", numeric_choices("limit")),
         "lock_count": ("🔒 <b>چند کانال جوین اجباری داشته باشد؟</b>\n⚠️ ربات باید در تمام کانال‌های جوین اجباری ادمین باشد.", numeric_choices("lock_count")),
-        "challenge": ("🎯 <b>نوع چالش را انتخاب کنید:</b>", challenge_choices()),
+        "challenge": (
+            "🎯 <b>نوع چالش را انتخاب کنید:</b>\n\n"
+            "🎲 <b>رندوم:</b> انتخاب برنده بر اساس شانس (تیکت‌ها).\n"
+            "👥 <b>بیشترین رفرال:</b> برنده(ها) کسانی که بیشترین رفرال را دارند.\n"
+            "🔀 <b>ترکیبی:</b> هم برنده بیشترین رفرال و هم برنده شانسی (هر دو با هم اعلام می‌شوند).",
+            challenge_choices()
+        ),
         "winners": ("🏆 <b>تعداد برنده‌ها چند نفر باشد؟</b>", numeric_choices("winners")),
+        "hybrid_referral_winners": (
+            "🔀 <b>قرعه ترکیبی (رفرال + رندوم)</b>\n\n"
+            "در این نوع قرعه‌کشی دو دسته برنده جداگانه انتخاب می‌شوند:\n"
+            "• 🏆 <b>برندگان بر اساس رفرال:</b> افرادی که بیشترین تعداد رفرال را دارند\n"
+            "• 🎲 <b>برندگان شانسی:</b> انتخاب تصادفی از بین بقیه شرکت‌کننده‌ها (به‌جز برندگان رفرال)\n\n"
+            "⚠️ برندگان شانسی از بین کسانی انتخاب می‌شوند که برنده رفرال نشده‌اند (بدون تکرار).\n\n"
+            "🏆 <b>چند نفر به عنوان برنده بر اساس رفرال انتخاب شوند؟</b>",
+            hybrid_count_choices()
+        ),
+        "hybrid_random_winners": (
+            "🎲 <b>چند نفر به صورت شانسی برنده شوند؟</b>\n\n"
+            "این افراد از بین بقیه شرکت‌کننده‌ها (به‌جز برندگان رفرال) به صورت رندوم انتخاب می‌شوند.",
+            hybrid_count_choices()
+        ),
         "ref_cap": ("👥 <b>حداکثر رفرالِ دارای تیکت برای هر نفر؟</b>\n"
                     "هر رفرال معتبر تا سقف تعیین‌شده، یک تیکت به معرف می‌دهد.", numeric_choices("limit")),
-        "publish_count": ("📢 <b>قرعه‌کشی در چند کانال اعلام شود؟</b>\nربات باید در تمام کانال‌ها یا گروه‌های انتخابی ادمین باشد.", ui_keyboard([[str(i) for i in range(1, 6)], [str(i) for i in range(6, 11)]]))
+        "publish_count": ("📢 <b>قرعه‌کشی در چند کانال اعلام شود؟</b>\nربات باید در تمام کانال‌ها یا گروه‌های انتخابی ادمین باشد.", ui_keyboard([[str(i) for i in range(1, 6)], [str(i) for i in range(6, 11)]])),
+        "ticket_enabled": (
+            "🎟️ <b>سیستم خرید تیکت</b>\n\n"
+            "آیا می‌خواهید شرکت‌کنندگان بتوانند با پرداخت <b>استارز تلگرام</b> تیکت بیشتری بخرند؟\n\n"
+            "✅ <b>بله:</b> شرکت‌کنندگان می‌توانند تیکت بخرند و شانس بردشان را افزایش دهند.\n"
+            "❌ <b>خیر:</b> تیکت‌ها فقط از طریق دعوت دوستان قابل کسب هستند.",
+            ticket_system_choices()
+        ),
+        "announce_text": (
+            "📝 <b>متن دلخواه اعلام قرعه‌کشی را بفرستید.</b>\n"
+            "یا دکمه «متن پیشنهادی ربات» را بزنید تا متن معرفی خودکار استفاده شود.",
+            ui_keyboard([[ ("متن پیشنهادی ربات", "primary") ]], include_back=False)
+        ),
+        "confirm": (
+            "📋 <b>برای ساخت روی «✅ تایید» بزنید یا از گزینه لغو استفاده کنید.</b>",
+            ui_keyboard([[ ("✅ تایید", "success") ]], include_back=False)
+        )
     }
     prompt, markup = prompts[step]
     ask_step(user_id, prompt, markup or ui_keyboard([[ ("❌ لغو", "danger") ]]))
@@ -748,7 +936,6 @@ def handle_creation_message(message, state):
             ask_step(uid, "عدد مثبت یا «بی‌نهایت» وارد کنید.")
             return
         state["step"] = original_step
-        handle_creation_message(message, state) if False else None
         if original_step == "min":
             state["min_participants"] = value
             state["step"] = "max"
@@ -822,12 +1009,62 @@ def handle_creation_message(message, state):
     if step == "challenge":
         if text == "🎲 انتخاب رندوم بر اساس شانس":
             state["challenge"] = "random"
+            state["step"] = "winners"
         elif text == "👥 بیشترین تعداد رفرال":
             state["challenge"] = "referrals"
+            state["step"] = "winners"
+        elif text == "🔀 قرعه ترکیبی (رفرال + رندوم)":
+            state["challenge"] = "hybrid"
+            state["step"] = "hybrid_referral_winners"
         else:
-            ask_step(uid, "یکی از دو نوع چالش را انتخاب کنید.")
+            ask_step(uid, "یکی از سه نوع چالش را انتخاب کنید.", challenge_choices())
             return
-        state["step"] = "winners"
+        ask_create_step(uid, state)
+        return
+
+    if step == "hybrid_referral_winners":
+        if text == "✏️ تایپ دستی":
+            state["step"] = "hybrid_referral_winners_manual"
+            ask_step(uid, "تعداد برندگان بر اساس رفرال را بین ۱ تا ۱۰۰ وارد کنید.", ui_keyboard([[ ("❌ لغو", "danger") ]]))
+            return
+        if not text.isdigit() or not 1 <= int(text) <= 100:
+            ask_step(uid, "تعداد برندگان رفرال باید عددی بین ۱ تا ۱۰۰ باشد.")
+            return
+        state["referral_winners"] = int(text)
+        state["step"] = "hybrid_random_winners"
+        ask_create_step(uid, state)
+        return
+
+    if step == "hybrid_referral_winners_manual":
+        if not text.isdigit() or not 1 <= int(text) <= 100:
+            ask_step(uid, "تعداد برندگان رفرال باید بین ۱ تا ۱۰۰ باشد.")
+            return
+        state["referral_winners"] = int(text)
+        state["step"] = "hybrid_random_winners"
+        ask_create_step(uid, state)
+        return
+
+    if step == "hybrid_random_winners":
+        if text == "✏️ تایپ دستی":
+            state["step"] = "hybrid_random_winners_manual"
+            ask_step(uid, "تعداد برندگان شانسی را بین ۱ تا ۱۰۰ وارد کنید.", ui_keyboard([[ ("❌ لغو", "danger") ]]))
+            return
+        if not text.isdigit() or not 1 <= int(text) <= 100:
+            ask_step(uid, "تعداد برندگان شانسی باید عددی بین ۱ تا ۱۰۰ باشد.")
+            return
+        state["random_winners"] = int(text)
+        state["num_winners"] = state["referral_winners"] + state["random_winners"]
+        state["step"] = "ref_cap"
+        ask_create_step(uid, state)
+        return
+
+    if step == "hybrid_random_winners_manual":
+        if not text.isdigit() or not 1 <= int(text) <= 100:
+            ask_step(uid, "تعداد برندگان شانسی باید بین ۱ تا ۱۰۰ باشد.")
+            return
+        state["random_winners"] = int(text)
+        state["num_winners"] = state["referral_winners"] + state["random_winners"]
+        state["step"] = "ref_cap"
         ask_create_step(uid, state)
         return
 
@@ -877,20 +1114,40 @@ def handle_creation_message(message, state):
         if state["channel_index"] < state["publish_count"]:
             ask_step(uid, f"📢 <b>آیدی مقصد شماره {state['channel_index'] + 1} از {state['publish_count']} را بفرستید.</b>\nربات باید در آن ادمین باشد.")
         else:
-            state["step"] = "announce_text"
-            ask_step(uid, "📝 <b>متن دلخواه اعلام قرعه‌کشی را بفرستید.</b>\nیا دکمه «متن پیشنهادی ربات» را بزنید تا متن معرفی خودکار استفاده شود.", ui_keyboard([[ ("متن پیشنهادی ربات", "primary") ]], include_back=False))
+            state["step"] = "ticket_enabled"
+            ask_create_step(uid, state)
+        return
+
+    if step == "ticket_enabled":
+        if text == "✅ بله":
+            state["ticket_enabled"] = True
+        elif text == "❌ خیر":
+            state["ticket_enabled"] = False
+        else:
+            ask_step(uid, "لطفاً یکی از گزینه‌های بله یا خیر را انتخاب کنید.", ticket_system_choices())
+            return
+        state["step"] = "announce_text"
+        ask_create_step(uid, state)
         return
 
     if step == "announce_text":
         if text == "متن پیشنهادی ربات":
-            state["announcement_text"] = ""
+            state["announcement_text"] = DEFAULT_ANNOUNCEMENT_TEXT
         elif not text or len(text) > 1500:
             ask_step(uid, "متن باید بین ۱ تا ۱۵۰۰ کاراکتر باشد؛ یا متن پیشنهادی ربات را انتخاب کنید.", ui_keyboard([[ ("متن پیشنهادی ربات", "primary") ]], include_back=False))
             return
         else:
-            state["announcement_text"] = text
-        state["channel"] = state["publish_channels"][0]
-        create_giveaway(message, state)
+            state["announcement_text"] = esc(text)
+        state["channel"] = state["publish_channels"][0] if state.get("publish_channels") else ""
+        state["step"] = "confirm"
+        ask_step(uid, _build_confirm_summary(state), ui_keyboard([[ ("✅ تایید", "success") ]], include_back=False))
+        return
+
+    if step == "confirm":
+        if text == "✅ تایید":
+            create_giveaway(message, state)
+        else:
+            ask_step(uid, "برای ساخت روی «✅ تایید» بزنید یا از گزینه لغو استفاده کنید.", ui_keyboard([[ ("✅ تایید", "success") ]], include_back=False))
         return
 
     if step == "ref_cap":
@@ -945,16 +1202,20 @@ def create_giveaway(message, state):
         "challenge": state["challenge"],
         "num_winners": state["num_winners"],
         "referral_cap": state["referral_cap"],
+        "ticket_system_enabled": bool(state.get("ticket_enabled", False)),
         "status": "active",
         "winners": [],
         "broadcast_count": 0
     }
+    if state.get("challenge") == "hybrid":
+        data["referral_winners"] = int(state.get("referral_winners", 1))
+        data["random_winners"] = int(state.get("random_winners", 1))
     result = giveaways_col.insert_one(data)
     data["_id"] = result.inserted_id
     posted = []
     try:
         for destination in channels:
-            sent = bot.send_message(destination, (esc(data.get("announcement_text", "")).strip() + "\n\n" if data.get("announcement_text") else "") + build_giveaway_text(data), parse_mode="HTML", reply_markup=giveaway_keyboard(data), disable_web_page_preview=True)
+            sent = bot.send_message(destination, (data.get("announcement_text", "").strip() + "\n\n" if data.get("announcement_text") else "") + build_giveaway_text(data), parse_mode="HTML", reply_markup=giveaway_keyboard(data), disable_web_page_preview=True)
             posted.append({"chat_id": destination, "message_id": sent.message_id})
         giveaways_col.update_one({"_id": result.inserted_id}, {"$set": {"channel_message_ids": posted}})
         data["channel_message_ids"] = posted
@@ -971,7 +1232,6 @@ def create_giveaway(message, state):
     ask_step(uid, "✅ قرعه‌کشی ساخته و در کانال منتشر شد.", main_menu(uid))
 
 
-# -------------------- مدیریت قرعه‌کشی‌های برگزارکننده --------------------
 def list_my_giveaways(message):
     uid = str(message.from_user.id)
     items = list(giveaways_col.find({"owner_id": uid}).sort("created_at", -1).limit(30))
@@ -1004,7 +1264,6 @@ def broadcast_to_participants(gw, text):
     return sent
 
 
-# -------------------- قرعه‌کشی‌های عمومی و حساب کاربری --------------------
 def list_public_giveaways(message):
     items = list(giveaways_col.find({"status": "active"}).sort("created_at", -1).limit(20))
     if not items:
@@ -1045,7 +1304,14 @@ def show_account(message):
                          reply_markup=ui_keyboard([], include_back=True))
 
 
-# -------------------- شروع و ورود به قرعه‌کشی --------------------
+def build_join_keyboard(gw, giveaway_id, uid):
+    keyboard = None
+    if gw.get("ticket_system_enabled"):
+        keyboard = types.InlineKeyboardMarkup(row_width=1)
+        keyboard.add(ui_button("🎟️ خرید تیکت", f"buyticket_{giveaway_id}", "success"))
+    return keyboard
+
+
 def join_giveaway(message, giveaway_id, referrer_id=None):
     uid = str(message.from_user.id)
     gw = get_giveaway(giveaway_id)
@@ -1073,12 +1339,11 @@ def join_giveaway(message, giveaway_id, referrer_id=None):
     if success:
         personal_link = f"https://t.me/{get_bot_username()}?start=ref_{giveaway_id}_{uid}"
         result_text += f"\n\n👥 <b>لینک اختصاصی رفرال شما:</b>\n<code>{esc(personal_link)}</code>"
-    bot.send_message(message.chat.id, result_text, parse_mode="HTML")
-
+    keyboard = build_join_keyboard(gw, giveaway_id, uid)
+    bot.send_message(message.chat.id, result_text, parse_mode="HTML", reply_markup=keyboard)
 
 
 def process_start_payload(message, payload):
-    """پردازش لینک اختصاصی هر قرعه‌کشی؛ True یعنی payload مدیریت شد."""
     if payload.startswith("join_"):
         join_giveaway(message, payload[5:])
         return True
@@ -1107,6 +1372,7 @@ def process_start_payload(message, payload):
             return True
     return False
 
+
 @bot.message_handler(commands=["start"])
 def start_handler(message):
     save_user(message.from_user)
@@ -1131,7 +1397,6 @@ def start_handler(message):
             return
     if len(parts) > 1 and process_start_payload(message, parts[1]):
         return
-    # حذف کیبورد قدیمی در همان پیام خوش‌آمدگویی؛ متن خالی به تلگرام ارسال نمی‌کنیم.
     welcome_text = (
         "╭━━━ 🎉 <b>به تستون خوش اومدی</b> ━━━╮\n\n"
         f"سلام <b>{esc(message.from_user.first_name)}</b> عزیز! 🌟\n"
@@ -1155,7 +1420,76 @@ def start_handler(message):
     )
 
 
-# -------------------- دکمه‌ها --------------------
+@bot.pre_checkout_query_handler(func=lambda q: True)
+def pre_checkout_handler(q):
+    payload = q.invoice_payload or ""
+    if not payload.startswith("ticket:"):
+        bot.answer_pre_checkout_query(q.id, ok=False, error_message="درخواست نامعتبر است.")
+        return
+    parts = payload.split(":")
+    if len(parts) != 3 or not parts[2].isdigit():
+        bot.answer_pre_checkout_query(q.id, ok=False, error_message="درخواست نامعتبر است.")
+        return
+    gw = get_giveaway(parts[1])
+    if not gw:
+        bot.answer_pre_checkout_query(q.id, ok=False, error_message="قرعه‌کشی پیدا نشد.")
+        return
+    if not gw.get("ticket_system_enabled"):
+        bot.answer_pre_checkout_query(q.id, ok=False, error_message="سیستم خرید تیکت فعال نیست.")
+        return
+    if gw.get("status") != "active":
+        bot.answer_pre_checkout_query(q.id, ok=False, error_message="این قرعه‌کشی فعال نیست.")
+        return
+    bot.answer_pre_checkout_query(q.id, ok=True)
+
+
+@bot.message_handler(content_types=['successful_payment'])
+def handle_successful_payment(message):
+    try:
+        payload = message.successful_payment.invoice_payload or ""
+        if not payload.startswith("ticket:"):
+            return
+        parts = payload.split(":")
+        if len(parts) != 3 or not parts[2].isdigit():
+            return
+        gid = parts[1]
+        count = int(parts[2])
+        uid = str(message.from_user.id)
+
+        gw = get_giveaway(gid)
+        if not gw:
+            bot.send_message(message.chat.id, "❌ خطا در پردازش پرداخت (قرعه‌کشی پیدا نشد).")
+            return
+
+        p = participants_col.find_one({"giveaway_id": gid, "user_id": uid})
+        if not p:
+            bot.send_message(message.chat.id, "❌ شما در این قرعه‌کشی شرکت نکرده‌اید.")
+            return
+
+        participants_col.update_one(
+            {"giveaway_id": gid, "user_id": uid},
+            {"$inc": {"tickets": count}}
+        )
+        giveaways_col.update_one({"_id": ObjectId(gid)}, {"$inc": {"total_tickets": count}})
+
+        update_giveaway_post(get_giveaway(gid))
+
+        new_p = participants_col.find_one({"giveaway_id": gid, "user_id": uid}) or {}
+        kb = types.InlineKeyboardMarkup(row_width=1)
+        kb.add(ui_button("🎟️ خرید تیکت بیشتر", f"buyticket_{gid}", "success"))
+        bot.send_message(
+            message.chat.id,
+            f"✅ <b>پرداخت موفق!</b>\n\n"
+            f"🎟️ <b>{count} تیکت</b> به شما اضافه شد.\n"
+            f"📊 مجموع تیکت‌های شما: <b>{new_p.get('tickets', 0)}</b>\n\n"
+            f"🍀 شانس برد شما بیشتر شد!",
+            parse_mode="HTML",
+            reply_markup=kb
+        )
+    except Exception as exc:
+        print("successful_payment error:", exc)
+
+
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
@@ -1224,6 +1558,91 @@ def callback_handler(call):
         bot.answer_callback_query(call.id, f"تعداد شرکت‌کنندگان: {participant_count(gid)} نفر", show_alert=True)
         return
 
+    if data.startswith("buyticket_"):
+        if data == "buyticket_cancel":
+            bot.answer_callback_query(call.id, "لغو شد.")
+            try:
+                bot.delete_message(call.message.chat.id, call.message.message_id)
+            except Exception:
+                pass
+            return
+        if data.startswith("buyticket_pay_"):
+            parts = data.split("_")
+            if len(parts) != 4:
+                bot.answer_callback_query(call.id, "درخواست نامعتبر.", show_alert=True)
+                return
+            try:
+                gid = parts[2]
+                count = int(parts[3])
+            except (ValueError, IndexError):
+                bot.answer_callback_query(call.id, "درخواست نامعتبر.", show_alert=True)
+                return
+            if count < 1 or count > 10:
+                bot.answer_callback_query(call.id, "تعداد نامعتبر.", show_alert=True)
+                return
+            gw = get_giveaway(gid)
+            if not gw:
+                bot.answer_callback_query(call.id, "قرعه‌کشی پیدا نشد.", show_alert=True)
+                return
+            if not gw.get("ticket_system_enabled"):
+                bot.answer_callback_query(call.id, "سیستم خرید تیکت فعال نیست.", show_alert=True)
+                return
+            if gw.get("status") != "active":
+                bot.answer_callback_query(call.id, "این قرعه‌کشی فعال نیست.", show_alert=True)
+                return
+            p = participants_col.find_one({"giveaway_id": gid, "user_id": str(uid)})
+            if not p:
+                bot.answer_callback_query(call.id, "ابتدا در قرعه‌کشی شرکت کنید.", show_alert=True)
+                return
+            bot.answer_callback_query(call.id)
+            try:
+                bot.send_invoice(
+                    chat_id=call.message.chat.id,
+                    title=f"🎟️ {count} تیکت",
+                    description=f"خرید {count} تیکت برای قرعه‌کشی «{gw.get('title', '')}»",
+                    invoice_payload=f"ticket:{gid}:{count}",
+                    provider_token="",
+                    currency="XTR",
+                    prices=[types.LabeledPrice(label=f"{count} تیکت", amount=count)]
+                )
+            except Exception as exc:
+                print("send_invoice error:", exc)
+                bot.send_message(call.message.chat.id, "❌ خطا در ایجاد فاکتور پرداخت.")
+            return
+        # buyticket_{gid}
+        gid = data[len("buyticket_"):]
+        gw = get_giveaway(gid)
+        if not gw:
+            bot.answer_callback_query(call.id, "قرعه‌کشی پیدا نشد.", show_alert=True)
+            return
+        if not gw.get("ticket_system_enabled"):
+            bot.answer_callback_query(call.id, "سیستم خرید تیکت فعال نیست.", show_alert=True)
+            return
+        if gw.get("status") != "active":
+            bot.answer_callback_query(call.id, "این قرعه‌کشی فعال نیست.", show_alert=True)
+            return
+        p = participants_col.find_one({"giveaway_id": gid, "user_id": str(uid)})
+        if not p:
+            bot.answer_callback_query(call.id, "ابتدا در قرعه‌کشی شرکت کنید.", show_alert=True)
+            return
+        kb = types.InlineKeyboardMarkup(row_width=2)
+        for i in range(1, 11):
+            kb.add(ui_button(f"{i} تیکت ({i} ⭐)", f"buyticket_pay_{gid}_{i}", "primary"))
+        kb.row(ui_button("❌ لغو", "buyticket_cancel", "danger"))
+        bot.answer_callback_query(call.id)
+        bot.send_message(
+            call.message.chat.id,
+            f"🎟️ <b>خرید تیکت</b>\n\n"
+            f"🎁 <b>قرعه‌کشی:</b> {esc(gw.get('title', ''))}\n"
+            f"🎫 <b>تیکت‌های فعلی شما:</b> {p.get('tickets', 1)}\n"
+            f"💰 <b>قیمت هر تیکت:</b> 1 استارز ⭐\n\n"
+            f"💡 <i>تیکت بیشتر = شانس بیشتر!</i>\n\n"
+            f"تعداد تیکت موردنظر را انتخاب کنید:",
+            parse_mode="HTML",
+            reply_markup=kb
+        )
+        return
+
     if data == "join_recheck":
         state = state_of(uid)
         if state and state.get("flow") == "global_join":
@@ -1235,7 +1654,6 @@ def callback_handler(call):
             clear_state(uid)
             bot.answer_callback_query(call.id, "عضویت تایید شد.")
             if pending_payload:
-                # پیام مصنوعی با مشخصات خود کاربر تا پارامتر start از دست نرود.
                 synthetic = type("SyntheticMessage", (), {})()
                 synthetic.from_user = call.from_user
                 synthetic.chat = call.message.chat
@@ -1264,17 +1682,18 @@ def callback_handler(call):
             bot.answer_callback_query(call.id, "هنوز عضویت همه کانال‌ها تایید نشده.", show_alert=True)
             return
         referrer = state.get("referrer_id")
+        giveaway_id_for_kb = state["giveaway_id"]
         clear_state(uid)
         success, result_text = add_participant(gw, call.from_user, referrer)
         if success:
-            personal_link = f"https://t.me/{get_bot_username()}?start=ref_{state['giveaway_id']}_{uid}"
+            personal_link = f"https://t.me/{get_bot_username()}?start=ref_{giveaway_id_for_kb}_{uid}"
             result_text += f"\n\n👥 <b>لینک اختصاصی رفرال شما:</b>\n<code>{esc(personal_link)}</code>"
+        keyboard = build_join_keyboard(gw, giveaway_id_for_kb, uid)
         bot.answer_callback_query(call.id, "انجام شد")
-        bot.send_message(call.message.chat.id, result_text, parse_mode="HTML")
+        bot.send_message(call.message.chat.id, result_text, parse_mode="HTML", reply_markup=keyboard)
         return
 
     if data.startswith("stats_"):
-        # قالب callback: stats_<giveaway_id>_<page>
         try:
             _, gid, page_text = data.split("_", 2)
             page = max(0, int(page_text))
@@ -1404,7 +1823,6 @@ def callback_handler(call):
     bot.answer_callback_query(call.id)
 
 
-# -------------------- پیام‌های متنی و مراحل ساخت --------------------
 @bot.message_handler(func=lambda message: True, content_types=["text"])
 def message_handler(message):
     uid = message.from_user.id
@@ -1449,82 +1867,7 @@ def message_handler(message):
     state = state_of(uid)
     if state:
         if state.get("flow") == "create":
-            if state.get("step") == "channel_name":
-                channel = normalize_channel(text)
-                if not re.fullmatch(r"@[A-Za-z0-9_]{5,}", channel):
-                    bot.send_message(message.chat.id, "یوزرنیم کانال معتبر نیست؛ مانند @mychannel وارد کنید.")
-                    return
-                state["channel"] = channel
-                state["step"] = "title"  # title already supplied; use finalization marker below
-                state["step"] = "confirm"
-                summary = (
-                    "📋 <b>بررسی اطلاعات قرعه‌کشی</b>\n\n"
-                    f"نام: {esc(state['title'])}\n"
-                    f"زمان: {duration_text(state['duration'])}\n"
-                    f"جایزه: {esc(state['prize_text'])}\n"
-                    f"حداقل نفرات: {state['min_participants'] if state['min_participants'] is not None else 'بی‌نهایت'}\n"
-                    f"حداکثر نفرات: {state['max_participants'] if state['max_participants'] is not None else 'بی‌نهایت'}\n"
-                    f"کانال‌های قفل: {', '.join(state['required_channels']) or 'ندارد'}\n"
-                    f"نوع چالش: {'رندوم' if state['challenge']=='random' else 'بیشترین رفرال'}\n"
-                    f"تعداد برنده: {state['num_winners']}\n"
-                    f"سقف رفرال: {state['referral_cap'] if state['referral_cap'] is not None else 'بی‌نهایت'}\n"
-                    f"کانال انتشار: {channel}\n\n"
-                    "برای ساخت، «✅ تایید» را بزنید."
-                )
-                kb = ui_keyboard([[ ("✅ تایید", "success"), ("❌ لغو", "danger") ]])
-                bot.send_message(message.chat.id, summary, parse_mode="HTML", reply_markup=kb)
-                return
-
-            if state.get("step") == "confirm":
-                if text != "✅ تایید":
-                    bot.send_message(message.chat.id, "برای ساخت روی «✅ تایید» بزنید یا لغو کنید.")
-                    return
-                create_giveaway(message, state)
-                return
-
-            # پس از تکمیل سقف رفرال، گرفتن کانال انتشار
-            if state.get("step") == "channel":
-                # اگر کانال‌های قفل هنوز کامل نشده‌اند، در تابع مراحل ساخت مدیریت می‌شوند.
-                pass
-            if state.get("step") == "ref_cap":
-                pass
             handle_creation_message(message, state)
-            # پس از آخرین مرحله (سقف رفرال) کانال انتشار را بپرس
-            if state.get("step") == "channel_name":
-                return
-            if state.get("step") == "channel" and state.get("lock_count", 0) == 0:
-                return
-            if state.get("step") == "challenge" and state.get("lock_count", 0) == 0:
-                return
-            if state.get("step") == "channel_name":
-                return
-            if state.get("step") == "channel" and len(state.get("required_channels", [])) >= state.get("lock_count", 0):
-                state["step"] = "challenge"
-            if state.get("step") == "winners":
-                return
-            if state.get("step") == "ref_cap":
-                return
-            # وقتی سقف رفرال ثبت شد، از کاربر کانال مقصد را می‌گیریم
-            if state.get("step") == "channel_name":
-                bot.send_message(message.chat.id, "یوزرنیم کانال انتشار قرعه‌کشی را وارد کنید.")
-                return
-            if state.get("step") == "challenge":
-                return
-            if state.get("step") == "winners":
-                return
-            if state.get("step") == "ref_cap":
-                return
-            if state.get("step") == "channel":
-                return
-            if state.get("step") == "channel_name":
-                return
-            if state.get("step") == "confirm":
-                return
-            # مرحله‌های بعد از دریافت کانال‌های قفل
-            if state.get("step") == "winners":
-                return
-            if state.get("step") == "ref_cap":
-                return
             return
 
         if state.get("flow") == "broadcast":
@@ -1563,7 +1906,6 @@ def message_handler(message):
             bot.send_message(message.chat.id, f"زمان باقی‌مانده روی {duration_text(seconds)} تنظیم شد.")
             return
 
-    # منوی اصلی
     if text == "🎁 ساخت قرعه‌کشی":
         start_creation(message)
     elif text == "🗂 مدیریت قرعه‌کشی‌های من":
@@ -1578,19 +1920,21 @@ def message_handler(message):
             "📚 <b>راهنمای ربات قرعه‌کشی تستون</b>\n"
             "━━━━━━━━━━━━━━━━━━\n\n"
             "🎁 <b>۱. ساخت قرعه‌کشی</b>\n"
-            "از گزینه ساخت قرعه‌کشی وارد مراحل شو و نام، زمان، جایزه، حداقل و حداکثر شرکت‌کننده، کانال‌های عضویت اجباری، نوع چالش، تعداد برنده‌ها و سقف رفرال را مشخص کن. در پایان کانال انتشار را وارد و اطلاعات را تأیید کن.\n\n"
+            "از گزینه ساخت قرعه‌کشی وارد مراحل شو و نام، زمان، جایزه، حداقل و حداکثر شرکت‌کننده، کانال‌های عضویت اجباری، نوع چالش، تعداد برنده‌ها و سقف رفرال را مشخص کن. در پایان کانال انتشار، فعال‌سازی خرید تیکت و متن اعلام را وارد و اطلاعات را تأیید کن.\n\n"
+            "🎯 <b>انواع چالش:</b>\n"
+            "• 🎲 <b>رندوم:</b> انتخاب برنده بر اساس شانس (تیکت‌ها).\n"
+            "• 👥 <b>بیشترین رفرال:</b> برنده(ها) کسانی که بیشترین رفرال را دارند.\n"
+            "• 🔀 <b>ترکیبی:</b> هم برنده بیشترین رفرال و هم برنده شانسی (هر دو با هم اعلام می‌شوند).\n\n"
+            "🎟️ <b>سیستم خرید تیکت:</b>\n"
+            "اگر برگزارکننده فعال کرده باشد، شرکت‌کنندگان می‌توانند با پرداخت استارز تلگرام، تیکت بیشتری بخرند و شانس بردشان را افزایش دهند. هر تیکت = 1 استارز.\n\n"
             "👥 <b>۲. شرکت در قرعه‌کشی</b>\n"
             "از بخش قرعه‌کشی‌های برگزارشده، یک مورد فعال را انتخاب و دکمه شرکت را بزن. اگر عضویت در کانال‌هایی اجباری باشد، ابتدا عضو شو و سپس عضویتت را بررسی کن.\n\n"
             "🔗 <b>۳. دعوت دوستان و تیکت</b>\n"
-            "پس از شرکت، لینک اختصاصی دعوت را دریافت می‌کنی. هر دعوت معتبر تا سقف تعیین‌شده توسط برگزارکننده، یک تیکت به معرف اضافه می‌کند. دعوت خودت یا ثبت‌نام تکراری تیکت ندارد.\n\n"
-            "🎯 <b>۴. انتخاب برنده</b>\n"
-            "در حالت شانسی، تعداد تیکت‌ها شانس هر نفر را تعیین می‌کند. در حالت بیشترین رفرال، افراد بر اساس تعداد دعوت‌های معتبر رتبه‌بندی می‌شوند.\n\n"
-            "🏆 <b>۵. اعلام نتیجه و دریافت جایزه</b>\n"
+            "پس از شرکت، لینک اختصاصی دعوت را دریافت می‌کنی. هر دعوت معتبر تا سقف تعیین‌شده توسط برگزارکننده، یک تیکت به معرف اضافه می‌کند.\n\n"
+            "🏆 <b>۴. اعلام نتیجه و دریافت جایزه</b>\n"
             "پس از پایان، نتیجه در کانال منتشر و برای شرکت‌کنندگان پیام خصوصی ارسال می‌شود. برنده پیام تبریک و راه ارتباط با برگزارکننده برای دریافت جایزه را دریافت می‌کند.\n\n"
-            "🗂 <b>۶. مدیریت قرعه‌کشی‌های من</b>\n"
+            "🗂 <b>۵. مدیریت قرعه‌کشی‌های من</b>\n"
             "قرعه‌کشی‌های خودت را مشاهده کن، آن‌ها را لغو کن، زمان باقی‌مانده را تغییر بده یا حداکثر ۵ بار برای شرکت‌کنندگان پیام گروهی بفرست.\n\n"
-            "👤 <b>۷. حساب کاربری و پشتیبانی</b>\n"
-            "در حساب کاربری اطلاعات و فعالیت‌هایت را می‌بینی. برای پرسش یا پیگیری مشکل از بخش پشتیبانی با مدیریت در ارتباط باش.\n\n"
             "━━━━━━━━━━━━━━━━━━\n"
             "💡 <i>برای جابه‌جایی از دکمه‌های شیشه‌ای استفاده کن؛ دکمه بازگشت تو را به صفحه اصلی می‌برد.</i>",
             parse_mode="HTML", reply_markup=main_menu(uid)
@@ -1625,7 +1969,7 @@ def message_handler(message):
     else:
         bot.send_message(message.chat.id, "از دکمه‌های منوی اصلی استفاده کنید.", reply_markup=main_menu(uid))
 
-# -------------------- راه‌اندازی --------------------
+
 if __name__ == "__main__":
     try:
         get_bot_username()
