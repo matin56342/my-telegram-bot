@@ -18,22 +18,42 @@ if not MONGO_URI:
     raise RuntimeError("MONGO_URI not set")
 
 bot = telebot.TeleBot(TOKEN)
-ADMIN_USER_ID = 8204160976
-ADMIN_USERNAME = "SPIDER_FF1"
 
-# کانال‌های پیش‌فرض (اگه تو دیتابیس چیزی نبود، از این‌ها استفاده می‌شه)
+# مالک اصلی ربات
+OWNER_USER_ID = 8204160976
+OWNER_USERNAME = "SPIDER_FF1"
+
 DEFAULT_REQUIRED_CHANNELS = ["@testhon_arz", "@testhon_ton"]
-
-# کانال عمومی برای اعلام درخواست‌های برداشت
 WITHDRAWAL_CHANNEL = "@testhon_ton"
 
-# تنظیمات امتیاز و برداشت
 POINTS_PER_REFERRAL = 1
 POINTS_PER_TON = 100
 MIN_WITHDRAWAL_TON = 0.1
 MAX_WITHDRAWAL_TON = 0.1
 MIN_WITHDRAWAL_POINTS = 10
 DAILY_REFERRAL_LIMIT = 20
+
+# 🔴 کدهای رفرال خودت رو اینجا جایگزین کن
+AFFILIATE_EXCHANGES = [
+    {
+        "name": "نوبیتکس",
+        "emoji": "🟢",
+        "url": "https://nobitex.ir/register?ref=YOUR_NOBITEX_CODE",
+        "description": "صرافی ایرانی - خرید TON با تومان"
+    },
+    {
+        "name": "والکس",
+        "emoji": "🔵",
+        "url": "https://wallex.ir/register?ref=YOUR_WALLEX_CODE",
+        "description": "صرافی ایرانی - خرید سریع TON"
+    },
+    {
+        "name": "بیت 24",
+        "emoji": "⚫",
+        "url": "https://bit24.cash/register?ref=YOUR_BIT24_CODE",
+        "description": "صرافی ایرانی - خرید TON"
+    },
+]
 
 # -------------------- اتصال به دیتابیس --------------------
 client = MongoClient(
@@ -49,6 +69,8 @@ referrals_col = db["ref_referrals"]
 withdrawals_col = db["ref_withdrawals"]
 support_col = db["ref_support"]
 settings_col = db["ref_settings"]
+affiliate_clicks_col = db["affiliate_clicks"]
+admins_col = db["ref_admins"]
 
 user_states = {}
 admin_reply_state = {}
@@ -60,8 +82,42 @@ def esc(v):
     return escape(str(v if v is not None else ""))
 
 
+def is_owner(uid):
+    return str(uid) == str(OWNER_USER_ID)
+
+
 def is_admin(uid):
-    return str(uid) == str(ADMIN_USER_ID)
+    """مالک اصلی یا ادمین‌های اضافه‌شده"""
+    if is_owner(uid):
+        return True
+    return admins_col.find_one({"user_id": str(uid)}) is not None
+
+
+def get_admins():
+    return list(admins_col.find({}))
+
+
+def add_admin(uid, first_name=""):
+    if str(uid) == str(OWNER_USER_ID):
+        return False, "مالک اصلی از قبل ادمین است."
+    if admins_col.find_one({"user_id": str(uid)}):
+        return False, "این کاربر از قبل ادمین است."
+    admins_col.insert_one({
+        "user_id": str(uid),
+        "first_name": first_name,
+        "added_at": time.time(),
+        "added_by": str(OWNER_USER_ID)
+    })
+    return True, "ادمین با موفقیت اضافه شد."
+
+
+def remove_admin(uid):
+    if is_owner(uid):
+        return False, "مالک اصلی قابل حذف نیست."
+    result = admins_col.delete_one({"user_id": str(uid)})
+    if result.deleted_count > 0:
+        return True, "ادمین با موفقیت حذف شد."
+    return False, "ادمین پیدا نشد."
 
 
 def get_bot_username():
@@ -102,7 +158,6 @@ def normalize_channel(ch):
 
 # -------------------- تنظیمات داینامیک --------------------
 def get_required_channels():
-    """خواندن لیست کانال‌های جوین اجباری از دیتابیس."""
     setting = settings_col.find_one({"_id": "required_channels"})
     if setting and isinstance(setting.get("value"), list):
         return setting["value"]
@@ -118,7 +173,6 @@ def set_required_channels(channels):
 
 
 def is_bot_enabled():
-    """وضعیت روشن/خاموش بودن ربات."""
     setting = settings_col.find_one({"_id": "bot_enabled"})
     return setting.get("value", True) if setting else True
 
@@ -139,17 +193,29 @@ def maintenance_message():
     )
 
 
-# -------------------- منوی اصلی (ReplyKeyboard) --------------------
+# -------------------- منوی اصلی --------------------
 def main_menu_keyboard(user_id):
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     kb.add(
         types.KeyboardButton("👥 زیرمجموعه‌گیری"),
         types.KeyboardButton("💎 تون رایگان"),
+        types.KeyboardButton("🛒 خرید TON"),
         types.KeyboardButton("👤 حساب کاربری"),
         types.KeyboardButton("📞 پشتیبانی"),
         types.KeyboardButton("📖 راهنما"),
     )
-    if is_admin(user_id):
+    if is_owner(user_id):
+        kb.add(
+            types.KeyboardButton("💸 وضعیت برداشت"),
+            types.KeyboardButton("📊 آمار کاربران"),
+            types.KeyboardButton("📢 مدیریت کانال‌ها"),
+            types.KeyboardButton("👤 مدیریت"),
+            types.KeyboardButton("📢 پیام همگانی"),
+            types.KeyboardButton(
+                "🔴 خاموش کردن ربات" if is_bot_enabled() else "🟢 روشن کردن ربات"
+            ),
+        )
+    elif is_admin(user_id):
         kb.add(
             types.KeyboardButton("💸 وضعیت برداشت"),
             types.KeyboardButton("📊 آمار کاربران"),
@@ -381,11 +447,29 @@ def edit_withdrawal_channel_message(request, new_status):
         print(f"Error editing channel message: {e}")
 
 
-# -------------------- بخش‌های مختلف --------------------
+# -------------------- بخش خرید TON (افیلیت) --------------------
+def show_buy_ton_section(chat_id, uid):
+    if not AFFILIATE_EXCHANGES:
+        bot.send_message(chat_id, "⚠️ صرافی‌ای تنظیم نشده است.")
+        return
+    text = (
+        f"🛒 <b>خرید TON</b>\n\n"
+        f"از صرافی‌های زیر می‌توانید TON خریداری کنید:\n\n"
+        f"💡 با کلیک روی هر صرافی، به صفحه ثبت‌نام با <b>لینک اختصاصی</b> هدایت می‌شوید.\n"
+        f"🎁 با ثبت‌نام از این لینک‌ها، از <b>تخفیف کارمزد</b> بهره‌مند می‌شوید.\n\n"
+        f"👇 <b>صرافی موردنظر را انتخاب کنید:</b>"
+    )
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    for idx, ex in enumerate(AFFILIATE_EXCHANGES):
+        kb.add(ui_button(f"{ex['emoji']} {ex['name']}", f"buy_ton_{idx}", "primary"))
+    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
+
+
+# -------------------- بخش‌های کاربری --------------------
 def show_referral_section(chat_id, uid):
     user = get_user(uid)
     if not user:
-        bot.send_message(chat_id, "❌ خطا در دریافت اطلاعات.", reply_markup=main_menu_keyboard(uid))
+        bot.send_message(chat_id, "❌ خطا.", reply_markup=main_menu_keyboard(uid))
         return
     bot_username = get_bot_username()
     ref_link = f"https://t.me/{bot_username}?start=ref_{uid}"
@@ -405,7 +489,7 @@ def show_referral_section(chat_id, uid):
         f"• 💎 معادل تون: <b>{points / POINTS_PER_TON:.4f} TON</b>\n\n"
         f"💡 هر عضو جدید = <b>{POINTS_PER_REFERRAL} امتیاز</b> (0.01 TON)\n"
         f"⚠️ روزانه حداکثر <b>{DAILY_REFERRAL_LIMIT}</b> نفر\n"
-        f"⚠️ فقط کاربران جدید (که قبلاً ربات را استارت نکرده‌اند) معتبر هستند."
+        f"⚠️ فقط کاربران جدید معتبر هستند."
     )
     kb = types.InlineKeyboardMarkup(row_width=1)
     kb.add(types.InlineKeyboardButton(
@@ -422,19 +506,16 @@ def show_free_ton_section(chat_id, uid):
         return
     points = user.get("points", 0)
     ton_value = points / POINTS_PER_TON
-
     text = (
         f"💎 <b>تون رایگان</b>\n\n"
         f"💰 <b>امتیاز فعلی:</b> {points}\n"
         f"💎 <b>معادل تون:</b> {ton_value:.4f} TON\n\n"
         f"📌 <b>قوانین برداشت:</b>\n"
-        f"• حداقل امتیاز لازم: <b>{MIN_WITHDRAWAL_POINTS}</b> ({MIN_WITHDRAWAL_TON} TON)\n"
+        f"• حداقل امتیاز: <b>{MIN_WITHDRAWAL_POINTS}</b> ({MIN_WITHDRAWAL_TON} TON)\n"
         f"• حداکثر در هر بار: <b>{MAX_WITHDRAWAL_TON} TON</b>\n"
-        f"• هر برداشت معادل <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b>\n"
         f"• در هر برداشت، آدرس ولت تون شما پرسیده می‌شود\n"
         f"• پس از تایید مدیریت، تون به ولت شما واریز می‌شود\n\n"
     )
-
     kb = types.InlineKeyboardMarkup(row_width=1)
     if points >= MIN_WITHDRAWAL_POINTS:
         text += "✅ <b>شما می‌توانید برداشت کنید!</b>"
@@ -455,7 +536,6 @@ def show_account_section(chat_id, uid, tg_user):
     withdrawals = list(withdrawals_col.find({"user_id": str(uid)}))
     approved_withdrawals = [w for w in withdrawals if w.get("status") == "approved"]
     total_withdrawn = sum(w.get("amount", 0) for w in approved_withdrawals)
-
     username = f"@{esc(user['username'])}" if user.get("username") else "ندارد"
     joined_date = datetime.fromtimestamp(user.get("joined_at", 0)).strftime("%Y-%m-%d")
 
@@ -480,8 +560,8 @@ def show_support_section(chat_id, uid):
         chat_id,
         f"📞 <b>ارتباط با پشتیبانی</b>\n\n"
         f"لطفاً پیام خود را بنویسید تا برای مدیریت ارسال شود.\n"
-        f"👤 <b>مدیریت:</b> @{ADMIN_USERNAME}\n\n"
-        f"⚠️ پیام شما به صورت ناشناس برای مدیریت ارسال می‌شود و پاسخ مدیریت به همین چت ارسال می‌شود.",
+        f"👤 <b>مدیریت:</b> @{OWNER_USERNAME}\n\n"
+        f"⚠️ پیام شما به صورت ناشناس برای مدیریت ارسال می‌شود.",
         parse_mode="HTML",
         reply_markup=support_cancel_keyboard()
     )
@@ -495,48 +575,45 @@ def show_guide_section(chat_id, uid):
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"👥 <b>۱. زیرمجموعه‌گیری</b>\n\n"
         f"• از بخش «زیرمجموعه‌گیری» لینک اختصاصی خود را دریافت کنید.\n"
-        f"• این لینک <b>ثابت</b> است و هرگز تغییر نمی‌کند.\n"
-        f"• لینک را برای دوستان خود ارسال کنید.\n"
-        f"• هر کاربر <b>جدید</b> که از طریق لینک شما وارد ربات شود و کانال‌های اجباری را جوین کند، <b>{POINTS_PER_REFERRAL} امتیاز</b> به شما می‌دهد.\n\n"
-        f"⚠️ <b>نکات مهم:</b>\n"
-        f"• فقط کاربران جدید (که قبلاً ربات را استارت نکرده‌اند) معتبر هستند\n"
-        f"• روزانه حداکثر <b>{DAILY_REFERRAL_LIMIT}</b> زیرمجموعه معتبر است\n"
-        f"• نمی‌توانید خودتان را معرفی کنید\n"
-        f"• کاربر باید کانال‌های اجباری را جوین کند\n\n"
+        f"• این لینک <b>ثابت</b> است.\n"
+        f"• هر کاربر <b>جدید</b> که از طریق لینک شما وارد شود، <b>{POINTS_PER_REFERRAL} امتیاز</b> می‌دهد.\n\n"
+        f"⚠️ <b>نکات:</b>\n"
+        f"• فقط کاربران جدید معتبرند\n"
+        f"• روزانه حداکثر <b>{DAILY_REFERRAL_LIMIT}</b> زیرمجموعه\n"
+        f"• نمی‌توانید خودتان را معرفی کنید\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"💎 <b>۲. تون رایگان</b>\n\n"
         f"• <b>{POINTS_PER_TON} امتیاز = 1 TON</b>\n"
         f"• هر امتیاز = <b>0.01 TON</b>\n"
-        f"• حداقل امتیاز برای برداشت: <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b> ({MIN_WITHDRAWAL_TON} TON)\n"
-        f"• در هر برداشت: دقیقاً <b>{MAX_WITHDRAWAL_TON} TON</b> برداشت می‌شود\n"
-        f"• برای هر برداشت، <b>آدرس ولت تون</b> شما پرسیده می‌شود\n"
-        f"• درخواست شما در کانال <b>@{WITHDRAWAL_CHANNEL.lstrip('@')}</b> اعلام می‌شود\n"
-        f"• پس از تایید مدیریت، تون به ولت شما واریز می‌شود\n\n"
+        f"• حداقل برداشت: <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b> ({MIN_WITHDRAWAL_TON} TON)\n"
+        f"• در هر برداشت: <b>{MAX_WITHDRAWAL_TON} TON</b>\n"
+        f"• درخواست در کانال <b>@{WITHDRAWAL_CHANNEL.lstrip('@')}</b> اعلام می‌شود\n"
+        f"• پس از تایید مدیریت، تون واریز می‌شود\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"👤 <b>۳. حساب کاربری</b>\n\n"
-        f"در این بخش می‌توانید آمار کامل حساب خود را مشاهده کنید:\n"
-        f"• امتیاز فعلی\n"
-        f"• معادل تون\n"
-        f"• تعداد زیرمجموعه‌ها\n"
-        f"• مجموع برداشت‌های تایید شده\n"
-        f"• تعداد درخواست‌های برداشت\n\n"
+        f"🛒 <b>۳. خرید TON</b>\n\n"
+        f"• از بخش «خرید TON» می‌توانید TON را از صرافی‌های معتبر بخرید.\n"
+        f"• با کلیک روی هر صرافی، به صفحه ثبت‌نام با <b>لینک اختصاصی</b> هدایت می‌شوید.\n"
+        f"• ثبت‌نام از این لینک‌ها <b>تخفیف کارمزد</b> دارد.\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"📞 <b>۴. پشتیبانی</b>\n\n"
-        f"از این بخش می‌توانید مستقیماً با مدیریت در ارتباط باشید.\n"
-        f"پیام شما به ادمین <b>@{ADMIN_USERNAME}</b> ارسال می‌شود.\n\n"
+        f"👤 <b>۴. حساب کاربری</b>\n\n"
+        f"مشاهده آمار کامل حساب کاربری.\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"⚠️ <b>قوانین کلی</b>\n\n"
-        f"• استفاده از ربات به معنای پذیرش قوانین است\n"
-        f"• در صورت تقلب، حساب شما مسدود می‌شود\n"
+        f"📞 <b>۵. پشتیبانی</b>\n\n"
+        f"ارتباط مستقیم با مدیریت <b>@{OWNER_USERNAME}</b>.\n\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"⚠️ <b>قوانین:</b>\n"
+        f"• استفاده از ربات = پذیرش قوانین\n"
+        f"• تقلب = مسدود شدن حساب\n"
         f"• کانال‌های اجباری: {esc(channels_str)}\n"
     )
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
+# -------------------- پنل مدیریت --------------------
 def show_pending_withdrawals(chat_id):
     pending = list(withdrawals_col.find({"status": "pending"}).sort("created_at", -1))
     if not pending:
-        bot.send_message(chat_id, "✅ هیچ درخواست برداشت در انتظاری وجود ندارد.", reply_markup=main_menu_keyboard(ADMIN_USER_ID))
+        bot.send_message(chat_id, "✅ هیچ درخواست برداشت در انتظاری وجود ندارد.", reply_markup=main_menu_keyboard(chat_id))
         return
     bot.send_message(chat_id, f"📋 <b>{len(pending)} درخواست در انتظار:</b>", parse_mode="HTML")
     for req in pending:
@@ -575,20 +652,22 @@ def show_admin_stats(chat_id):
     bot_state = "🟢 روشن" if is_bot_enabled() else "🔴 خاموش"
     channels = get_required_channels()
     channels_str = "، ".join(channels) if channels else "هیچ"
+    admins = get_admins()
 
     text = (
         f"📊 <b>آمار کاربران ربات</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"🤖 <b>وضعیت ربات:</b> {bot_state}\n"
-        f"📢 <b>کانال‌های اجباری:</b> {esc(channels_str)}\n\n"
+        f"📢 <b>کانال‌های اجباری:</b> {esc(channels_str)}\n"
+        f"👑 <b>تعداد ادمین‌ها:</b> {len(admins) + 1} (با مالک)\n\n"
         f"👥 <b>کاربران:</b>\n"
         f"• کل کاربران: <b>{total_users}</b>\n"
         f"• کاربران ۲۴ ساعت اخیر: <b>{today_users}</b>\n\n"
         f"🤝 <b>زیرمجموعه‌ها:</b>\n"
-        f"• کل زیرمجموعه‌ها: <b>{total_referrals}</b>\n"
+        f"• کل: <b>{total_referrals}</b>\n"
         f"• امروز: <b>{today_referrals}</b>\n\n"
         f"💰 <b>امتیازات:</b>\n"
-        f"• کل امتیازات در گردش: <b>{total_points}</b>\n"
+        f"• کل در گردش: <b>{total_points}</b>\n"
         f"• معادل تون: <b>{total_points / POINTS_PER_TON:.4f} TON</b>\n\n"
         f"💸 <b>درخواست‌های برداشت:</b>\n"
         f"• در انتظار: <b>{pending}</b>\n"
@@ -596,10 +675,9 @@ def show_admin_stats(chat_id):
         f"• لغو شده: <b>{rejected}</b>\n"
         f"• مجموع پرداختی: <b>{total_paid:.4f} TON</b>"
     )
-    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(ADMIN_USER_ID))
+    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(chat_id))
 
 
-# -------------------- مدیریت کانال‌ها --------------------
 def show_channels_management(chat_id):
     channels = get_required_channels()
     text = "📢 <b>مدیریت کانال‌های جوین اجباری</b>\n\n"
@@ -618,6 +696,90 @@ def show_channels_management(chat_id):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
+# -------------------- مدیریت ادمین‌ها (فقط مالک اصلی) --------------------
+def show_admins_management(chat_id):
+    admins = get_admins()
+    text = (
+        f"👤 <b>مدیریت ادمین‌ها</b>\n\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"👑 <b>مالک اصلی:</b>\n"
+        f"<a href='tg://user?id={OWNER_USER_ID}'>@{OWNER_USERNAME}</a> "
+        f"(<code>{OWNER_USER_ID}</code>)\n\n"
+    )
+    if admins:
+        text += f"📋 <b>ادمین‌های فعلی ({len(admins)}):</b>\n"
+        for adm in admins:
+            uid = adm.get("user_id", "")
+            name = adm.get("first_name", "نامشخص")
+            text += f"• <a href='tg://user?id={uid}'>{esc(name)}</a> (<code>{uid}</code>)\n"
+    else:
+        text += "هیچ ادمین اضافه‌شده‌ای وجود ندارد.\n"
+    text += (
+        f"\n━━━━━━━━━━━━━━━━━━\n\n"
+        f"💡 <b>راهنما:</b>\n"
+        f"• ادمین‌ها به پنل مدیریت دسترسی دارند (برداشت، آمار، کانال‌ها، خاموش/روشن)\n"
+        f"• فقط مالک اصلی می‌تواند ادمین اضافه/حذف کند\n"
+        f"• بعد از افزودن، ادمین باید یک‌بار /start کند تا پنل براش باز بشه"
+    )
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    kb.add(ui_button("➕ افزودن ادمین", "owner_add_admin", "success"))
+    for adm in admins:
+        uid = adm.get("user_id", "")
+        name = adm.get("first_name", "نامشخص")
+        kb.add(ui_button(f"🗑 حذف {name} ({uid})", f"owner_del_admin:{uid}", "danger"))
+    kb.add(ui_button("🔙 بازگشت", "owner_back_to_menu", "primary"))
+    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
+
+
+# -------------------- پیام همگانی --------------------
+def show_broadcast_prompt(chat_id):
+    user_states[OWNER_USER_ID] = {"flow": "broadcast"}
+    bot.send_message(
+        chat_id,
+        "📢 <b>پیام همگانی</b>\n\n"
+        "لطفاً پیام خود را ارسال کنید.\n\n"
+        "📎 انواع پیام مجاز: متن، عکس، ویدیو، فایل، ویس، استیکر و...\n\n"
+        "⚠️ پیام برای <b>همه کاربران ربات</b> ارسال می‌شود.\n"
+        "⏳ ممکن است چند دقیقه طول بکشد.\n\n"
+        "🛑 برای لغو: /cancel یا دکمه «❌ لغو»",
+        parse_mode="HTML",
+        reply_markup=withdraw_cancel_keyboard()
+    )
+
+
+def do_broadcast(message):
+    uid = message.from_user.id
+    user_states.pop(OWNER_USER_ID, None)
+    bot.reply_to(message, "⏳ در حال ارسال پیام به همه کاربران...")
+
+    total = 0
+    success = 0
+    failed = 0
+    all_users = list(users_col.find({}, {"user_id": 1}))
+
+    for u in all_users:
+        total += 1
+        try:
+            bot.copy_message(
+                chat_id=int(u["user_id"]),
+                from_chat_id=message.chat.id,
+                message_id=message.message_id
+            )
+            success += 1
+            time.sleep(0.05)
+        except Exception:
+            failed += 1
+
+    report = (
+        f"✅ <b>ارسال همگانی پایان یافت</b>\n\n"
+        f"📊 <b>آمار:</b>\n"
+        f"• کل کاربران: <b>{total}</b>\n"
+        f"• موفق: <b>{success}</b>\n"
+        f"• ناموفق: <b>{failed}</b>"
+    )
+    bot.send_message(message.chat.id, report, parse_mode="HTML", reply_markup=main_menu_keyboard(OWNER_USER_ID))
+
+
 # -------------------- هندلر /start --------------------
 @bot.message_handler(commands=["start"])
 def start_handler(message):
@@ -633,12 +795,10 @@ def start_handler(message):
 
     save_user(message.from_user, referrer_id)
 
-    # اگه ربات خاموشه و کاربر ادمین نیست → پیام تعمیرات
     if not is_bot_enabled() and not is_admin(uid):
         bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
         return
 
-    # بررسی عضویت
     member, failed = is_member(uid)
     if not member:
         show_join_message(message.chat.id, failed)
@@ -651,17 +811,11 @@ def start_handler(message):
         f"به <b>ربات درآمد از زیرمجموعه‌گیری</b> خوش آمدید! 🚀\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"💡 <b>چطور درآمد کسب کنم؟</b>\n\n"
-        f"👥 از بخش <b>«زیرمجموعه‌گیری»</b> لینک اختصاصی خود را دریافت کنید.\n"
+        f"👥 از بخش «زیرمجموعه‌گیری» لینک اختصاصی خود را دریافت کنید.\n"
         f"🔗 لینک را برای دوستان خود بفرستید.\n"
-        f"💰 هر کاربر جدیدی که از لینک شما وارد شود، <b>{POINTS_PER_REFERRAL} امتیاز</b> به شما می‌دهد.\n"
-        f"💎 هر <b>{POINTS_PER_TON} امتیاز = 1 TON</b> (0.01 TON برای هر امتیاز)\n"
-        f"🎁 با رسیدن به <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b>، می‌توانید <b>{MIN_WITHDRAWAL_TON} TON</b> برداشت کنید.\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"📌 <b>نکات مهم:</b>\n"
-        f"• روزانه حداکثر <b>{DAILY_REFERRAL_LIMIT}</b> زیرمجموعه معتبر\n"
-        f"• فقط کاربران جدید (قبلاً ربات را استارت نکرده) معتبر هستند\n"
-        f"• برای دریافت تون، آدرس ولت تون خود را وارد کنید\n"
-        f"• پس از تایید مدیریت، تون به ولت شما واریز می‌شود\n\n"
+        f"💰 هر کاربر جدیدی که از لینک شما وارد شود، <b>{POINTS_PER_REFERRAL} امتیاز</b> می‌دهد.\n"
+        f"💎 هر <b>{POINTS_PER_TON} امتیاز = 1 TON</b>\n"
+        f"🎁 با رسیدن به <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b>، <b>{MIN_WITHDRAWAL_TON} TON</b> برداشت کنید.\n\n"
         f"👇 <b>از منوی زیر شروع کنید:</b>"
     )
     bot.send_message(
@@ -695,6 +849,15 @@ def message_handler(message):
     text = (message.text or "").strip()
     save_user(message.from_user)
 
+    # اگه مالک در حال ارسال پیام همگانی هست
+    if user_states.get(uid, {}).get("flow") == "broadcast":
+        if text in ("❌ لغو", "/cancel"):
+            user_states.pop(uid, None)
+            bot.send_message(uid, "🛑 ارسال پیام همگانی لغو شد.", reply_markup=main_menu_keyboard(uid))
+            return
+        do_broadcast(message)
+        return
+
     # اگه ادمین در حال پاسخ به پیام پشتیبانی هست
     if uid in admin_reply_state and is_admin(uid):
         target_uid = admin_reply_state[uid]
@@ -710,18 +873,15 @@ def message_handler(message):
         admin_reply_state.pop(uid, None)
         return
 
-    # اگه ربات خاموشه و کاربر ادمین نیست → پیام تعمیرات
     if not is_bot_enabled() and not is_admin(uid):
         bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
         return
 
-    # بررسی عضویت
     member, failed = is_member(uid)
     if not member:
         show_join_message(message.chat.id, failed)
         return
 
-    # بررسی وضعیت کاربر
     state = user_states.get(uid)
     if state:
         if text in ("❌ لغو", "/cancel"):
@@ -737,12 +897,17 @@ def message_handler(message):
         if state.get("flow") == "add_channel":
             handle_add_channel_input(message, state)
             return
+        if state.get("flow") == "add_admin":
+            handle_add_admin_input(message, state)
+            return
 
     # دکمه‌های منوی اصلی
     if text == "👥 زیرمجموعه‌گیری":
         show_referral_section(message.chat.id, uid)
     elif text == "💎 تون رایگان":
         show_free_ton_section(message.chat.id, uid)
+    elif text == "🛒 خرید TON":
+        show_buy_ton_section(message.chat.id, uid)
     elif text == "👤 حساب کاربری":
         show_account_section(message.chat.id, uid, message.from_user)
     elif text == "📞 پشتیبانی":
@@ -755,13 +920,15 @@ def message_handler(message):
         show_admin_stats(message.chat.id)
     elif text == "📢 مدیریت کانال‌ها" and is_admin(uid):
         show_channels_management(message.chat.id)
+    elif text == "👤 مدیریت" and is_owner(uid):
+        show_admins_management(message.chat.id)
+    elif text == "📢 پیام همگانی" and is_owner(uid):
+        show_broadcast_prompt(message.chat.id)
     elif text == "🔴 خاموش کردن ربات" and is_admin(uid):
         set_bot_enabled(False)
         bot.reply_to(
             message,
-            "🔴 <b>ربات خاموش شد!</b>\n\n"
-            "از این لحظه، کاربران عادی پیام تعمیرات می‌بینند.\n"
-            "فقط ادمین می‌تواند از ربات استفاده کند.",
+            "🔴 <b>ربات خاموش شد!</b>\n\nفقط ادمین‌ها دسترسی دارن.",
             parse_mode="HTML",
             reply_markup=main_menu_keyboard(uid)
         )
@@ -769,8 +936,7 @@ def message_handler(message):
         set_bot_enabled(True)
         bot.reply_to(
             message,
-            "🟢 <b>ربات روشن شد!</b>\n\n"
-            "از این لحظه، همه کاربران می‌توانند از ربات استفاده کنند.",
+            "🟢 <b>ربات روشن شد!</b>\n\nهمه کاربران دسترسی دارن.",
             parse_mode="HTML",
             reply_markup=main_menu_keyboard(uid)
         )
@@ -779,6 +945,62 @@ def message_handler(message):
         show_main_menu(message.chat.id, uid)
     else:
         bot.reply_to(message, "از دکمه‌های منو استفاده کنید.", reply_markup=main_menu_keyboard(uid))
+
+
+# -------------------- هندلر ورودی افزودن ادمین --------------------
+def handle_add_admin_input(message, state):
+    uid = message.from_user.id
+    if not is_owner(uid):
+        user_states.pop(uid, None)
+        return
+    text = (message.text or "").strip()
+
+    if not text.isdigit():
+        bot.reply_to(
+            message,
+            "❌ لطفاً فقط <b>آیدی عددی</b> کاربر را ارسال کنید.\n"
+            "مثال: <code>123456789</code>",
+            parse_mode="HTML",
+            reply_markup=withdraw_cancel_keyboard()
+        )
+        return
+
+    target_uid = int(text)
+    if target_uid == OWNER_USER_ID:
+        bot.reply_to(message, "❌ مالک اصلی از قبل ادمین است.", reply_markup=withdraw_cancel_keyboard())
+        return
+
+    first_name = "نامشخص"
+    try:
+        target_user = bot.get_chat(target_uid)
+        first_name = target_user.first_name or "نامشخص"
+    except Exception:
+        pass
+
+    success, msg = add_admin(target_uid, first_name)
+    user_states.pop(uid, None)
+
+    if success:
+        bot.reply_to(
+            message,
+            f"✅ <b>{esc(msg)}</b>\n\n"
+            f"👤 ادمین جدید: <a href='tg://user?id={target_uid}'>{esc(first_name)}</a>\n"
+            f"🆔 آیدی: <code>{target_uid}</code>\n\n"
+            f"⚠️ ادمین جدید باید یک بار /start کند تا پنل مدیریت براش باز بشه.",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
+        try:
+            bot.send_message(
+                target_uid,
+                "🎉 <b>شما به عنوان ادمین ربات انتخاب شدید!</b>\n\n"
+                "برای دسترسی به پنل مدیریت، دستور /start را بزنید.",
+                parse_mode="HTML"
+            )
+        except Exception:
+            pass
+    else:
+        bot.reply_to(message, f"❌ {esc(msg)}", reply_markup=main_menu_keyboard(uid))
 
 
 # -------------------- هندلر ورودی برداشت --------------------
@@ -791,15 +1013,10 @@ def handle_withdraw_input(message, state):
         try:
             amount = float(text.replace(",", "").replace("٫", "."))
         except ValueError:
-            bot.reply_to(message, "❌ لطفاً یک عدد معتبر وارد کنید (مثال: <code>0.1</code>)", parse_mode="HTML", reply_markup=withdraw_cancel_keyboard())
+            bot.reply_to(message, "❌ عدد معتبر وارد کنید (مثال: <code>0.1</code>)", parse_mode="HTML", reply_markup=withdraw_cancel_keyboard())
             return
         if abs(amount - MIN_WITHDRAWAL_TON) > 0.0001:
-            bot.reply_to(
-                message,
-                f"❌ مقدار باید دقیقاً <b>{MIN_WITHDRAWAL_TON} TON</b> باشد.",
-                parse_mode="HTML",
-                reply_markup=withdraw_cancel_keyboard()
-            )
+            bot.reply_to(message, f"❌ مقدار باید دقیقاً <b>{MIN_WITHDRAWAL_TON} TON</b> باشد.", parse_mode="HTML", reply_markup=withdraw_cancel_keyboard())
             return
         state["amount"] = amount
         state["step"] = "wallet"
@@ -817,12 +1034,7 @@ def handle_withdraw_input(message, state):
     if step == "wallet":
         wallet = text.strip()
         if not is_valid_ton_wallet(wallet):
-            bot.reply_to(
-                message,
-                "❌ آدرس ولت معتبر نیست.\nلطفاً یک آدرس معتبر TON وارد کنید.\nمثال: <code>UQ...</code> یا <code>EQ...</code>",
-                parse_mode="HTML",
-                reply_markup=withdraw_cancel_keyboard()
-            )
+            bot.reply_to(message, "❌ آدرس ولت معتبر نیست.", parse_mode="HTML", reply_markup=withdraw_cancel_keyboard())
             return
         amount = state.get("amount", MIN_WITHDRAWAL_TON)
         points_deducted = state.get("points_deducted", MIN_WITHDRAWAL_POINTS)
@@ -834,9 +1046,7 @@ def handle_withdraw_input(message, state):
             f"✅ <b>درخواست شما ثبت شد!</b>\n\n"
             f"💰 مقدار: <b>{amount} TON</b>\n"
             f"📍 ولت: <code>{esc(wallet)}</code>\n\n"
-            f"⏳ درخواست شما در انتظار تایید مدیریت است.\n"
-            f"پس از تایید، تون به ولت شما واریز می‌شود.\n"
-            f"📢 وضعیت درخواست شما در کانال {WITHDRAWAL_CHANNEL} اعلام می‌شود.",
+            f"⏳ در انتظار تایید مدیریت...",
             parse_mode="HTML",
             reply_markup=main_menu_keyboard(uid)
         )
@@ -871,7 +1081,7 @@ def handle_support_input(message, state):
 
     try:
         bot.send_message(
-            ADMIN_USER_ID,
+            OWNER_USER_ID,
             f"📞 <b>پیام جدید پشتیبانی</b>\n\n"
             f"👤 نام: {esc(message.from_user.first_name)}\n"
             f"🆔 آیدی: <code>{uid}</code>\n"
@@ -894,27 +1104,23 @@ def handle_support_input(message, state):
 # -------------------- هندلر ورودی افزودن کانال --------------------
 def handle_add_channel_input(message, state):
     uid = message.from_user.id
+    if not is_admin(uid):
+        user_states.pop(uid, None)
+        return
     text = (message.text or "").strip()
 
     channel = normalize_channel(text)
     if not channel or len(channel) < 5:
-        bot.reply_to(
-            message,
-            "❌ آیدی کانال معتبر نیست.\nمثال: <code>@mychannel</code> یا <code>mychannel</code>",
-            parse_mode="HTML",
-            reply_markup=withdraw_cancel_keyboard()
-        )
+        bot.reply_to(message, "❌ آیدی کانال معتبر نیست.\nمثال: <code>@mychannel</code>", parse_mode="HTML", reply_markup=withdraw_cancel_keyboard())
         return
 
-    # چک ادمین بودن ربات در کانال
     try:
         bot_me = bot.get_me()
         member = bot.get_chat_member(channel, bot_me.id)
         if member.status not in ("administrator", "creator"):
             bot.reply_to(
                 message,
-                f"❌ <b>ربات در کانال {esc(channel)} ادمین نیست!</b>\n\n"
-                f"لطفاً ابتدا ربات را در کانال ادمین کنید و سپس دوباره تلاش کنید.",
+                f"❌ <b>ربات در کانال {esc(channel)} ادمین نیست!</b>\n\nلطفاً ابتدا ربات را ادمین کنید.",
                 parse_mode="HTML",
                 reply_markup=withdraw_cancel_keyboard()
             )
@@ -926,8 +1132,7 @@ def handle_add_channel_input(message, state):
             f"دلایل احتمالی:\n"
             f"• آیدی کانال اشتباه است\n"
             f"• ربات در کانال ادمین نیست\n"
-            f"• کانال وجود ندارد\n\n"
-            f"جزئیات خطا: <code>{esc(str(e)[:200])}</code>",
+            f"• کانال وجود ندارد",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
         )
@@ -935,12 +1140,7 @@ def handle_add_channel_input(message, state):
 
     channels = get_required_channels()
     if channel in channels:
-        bot.reply_to(
-            message,
-            f"⚠️ کانال {esc(channel)} قبلاً در لیست جوین اجباری است.",
-            parse_mode="HTML",
-            reply_markup=withdraw_cancel_keyboard()
-        )
+        bot.reply_to(message, f"⚠️ کانال {esc(channel)} قبلاً در لیست است.", parse_mode="HTML", reply_markup=withdraw_cancel_keyboard())
         return
 
     channels.append(channel)
@@ -949,8 +1149,7 @@ def handle_add_channel_input(message, state):
 
     bot.reply_to(
         message,
-        f"✅ <b>کانال {esc(channel)} با موفقیت اضافه شد!</b>\n\n"
-        f"از این لحظه، همه کاربران باید در این کانال هم عضو باشند.",
+        f"✅ <b>کانال {esc(channel)} اضافه شد!</b>\n\nاز این لحظه، همه کاربران باید در این کانال هم عضو باشند.",
         parse_mode="HTML",
         reply_markup=main_menu_keyboard(uid)
     )
@@ -988,7 +1187,7 @@ def callback_handler(call):
         if not deduct_points(uid, MIN_WITHDRAWAL_POINTS):
             bot.answer_callback_query(call.id, "❌ خطا در کسر امتیاز!", show_alert=True)
             return
-        bot.answer_callback_query(call.id, "✅ امتیاز کسر شد. ادامه دهید...")
+        bot.answer_callback_query(call.id, "✅ امتیاز کسر شد.")
         user_states[uid] = {
             "flow": "withdraw",
             "step": "amount",
@@ -997,13 +1196,49 @@ def callback_handler(call):
         bot.send_message(
             call.message.chat.id,
             f"💎 <b>برداشت تون</b>\n\n"
-            f"✅ <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b> از حساب شما کسر شد.\n\n"
+            f"✅ <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b> کسر شد.\n\n"
             f"📝 <b>مقدار تون موردنظر را وارد کنید:</b>\n"
-            f"• حداقل: <b>{MIN_WITHDRAWAL_TON} TON</b>\n"
-            f"• حداکثر: <b>{MAX_WITHDRAWAL_TON} TON</b>\n\n"
+            f"• حداقل و حداکثر: <b>{MIN_WITHDRAWAL_TON} TON</b>\n\n"
             f"⚠️ فقط عدد وارد کنید (مثال: <code>0.1</code>)",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
+        )
+        return
+
+    # ---------- خرید TON (افیلیت) ----------
+    if data.startswith("buy_ton_"):
+        try:
+            idx = int(data.split("_")[2])
+        except (IndexError, ValueError):
+            bot.answer_callback_query(call.id, "❌ درخواست نامعتبر.", show_alert=True)
+            return
+        if idx < 0 or idx >= len(AFFILIATE_EXCHANGES):
+            bot.answer_callback_query(call.id, "❌ صرافی پیدا نشد.", show_alert=True)
+            return
+        ex = AFFILIATE_EXCHANGES[idx]
+        # ثبت کلیک
+        try:
+            affiliate_clicks_col.insert_one({
+                "user_id": str(uid),
+                "exchange": ex["name"],
+                "clicked_at": time.time()
+            })
+        except Exception:
+            pass
+        bot.answer_callback_query(call.id, f"✅ در حال انتقال به {ex['name']}...")
+        kb = types.InlineKeyboardMarkup(row_width=1)
+        kb.add(types.InlineKeyboardButton(
+            f"{ex['emoji']} رفتن به {ex['name']}",
+            url=ex["url"]
+        ))
+        bot.send_message(
+            call.message.chat.id,
+            f"{ex['emoji']} <b>{ex['name']}</b>\n\n"
+            f"📝 {esc(ex['description'])}\n\n"
+            f"👇 برای ثبت‌نام و خرید TON، روی دکمه زیر بزنید:\n\n"
+            f"🎁 با ثبت‌نام از این لینک، از <b>تخفیف کارمزد</b> بهره‌مند می‌شوید.",
+            parse_mode="HTML",
+            reply_markup=kb
         )
         return
 
@@ -1040,7 +1275,7 @@ def callback_handler(call):
             "آیدی کانال را ارسال کنید:\n"
             "مثال: <code>@mychannel</code> یا <code>mychannel</code>\n\n"
             "⚠️ ربات باید در این کانال <b>ادمین</b> باشد.\n\n"
-            "برای لغو، دستور /cancel را بزنید.",
+            "برای لغو: /cancel",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
         )
@@ -1055,8 +1290,7 @@ def callback_handler(call):
         if channel_to_delete in channels:
             channels.remove(channel_to_delete)
             set_required_channels(channels)
-            bot.answer_callback_query(call.id, f"✅ کانال {channel_to_delete} حذف شد.")
-            # refresh the management message
+            bot.answer_callback_query(call.id, f"✅ کانال حذف شد.")
             try:
                 bot.delete_message(call.message.chat.id, call.message.message_id)
             except Exception:
@@ -1069,6 +1303,63 @@ def callback_handler(call):
     if data == "admin_back_to_menu":
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
+            return
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        show_main_menu(call.message.chat.id, uid)
+        return
+
+    # ---------- مدیریت ادمین‌ها (فقط مالک) ----------
+    if data == "owner_add_admin":
+        if not is_owner(uid):
+            bot.answer_callback_query(call.id, "⛔ فقط مالک اصلی.", show_alert=True)
+            return
+        user_states[OWNER_USER_ID] = {"flow": "add_admin"}
+        bot.answer_callback_query(call.id)
+        bot.send_message(
+            call.message.chat.id,
+            "👤 <b>افزودن ادمین جدید</b>\n\n"
+            "لطفاً <b>آیدی عددی</b> کاربر موردنظر را ارسال کنید.\n\n"
+            "💡 برای پیدا کردن آیدی عددی:\n"
+            "کاربر موردنظر باید با ربات <b>@userinfobot</b> یا <b>@getmyid_bot</b> ارتباط برقرار کنه.\n\n"
+            "مثال: <code>123456789</code>\n\n"
+            "برای لغو: /cancel",
+            parse_mode="HTML",
+            reply_markup=withdraw_cancel_keyboard()
+        )
+        return
+
+    if data.startswith("owner_del_admin:"):
+        if not is_owner(uid):
+            bot.answer_callback_query(call.id, "⛔ فقط مالک اصلی.", show_alert=True)
+            return
+        target_uid = data.split(":", 1)[1]
+        success, msg = remove_admin(target_uid)
+        if success:
+            bot.answer_callback_query(call.id, "✅ ادمین حذف شد.")
+            try:
+                bot.delete_message(call.message.chat.id, call.message.message_id)
+            except Exception:
+                pass
+            show_admins_management(call.message.chat.id)
+            try:
+                bot.send_message(
+                    int(target_uid),
+                    "⚠️ <b>شما از ادمین‌های ربات حذف شدید.</b>",
+                    parse_mode="HTML"
+                )
+            except Exception:
+                pass
+        else:
+            bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
+        return
+
+    if data == "owner_back_to_menu":
+        if not is_owner(uid):
+            bot.answer_callback_query(call.id, "⛔ فقط مالک اصلی.", show_alert=True)
             return
         bot.answer_callback_query(call.id)
         try:
@@ -1097,7 +1388,7 @@ def callback_handler(call):
             bot.answer_callback_query(call.id, "❌ درخواست پیدا نشد.", show_alert=True)
             return
         if request.get("status") != "pending":
-            bot.answer_callback_query(call.id, "❌ این درخواست قبلاً پردازش شده.", show_alert=True)
+            bot.answer_callback_query(call.id, "❌ قبلاً پردازش شده.", show_alert=True)
             return
 
         if action == "approve":
@@ -1138,7 +1429,7 @@ def callback_handler(call):
                     f"❌ <b>درخواست برداشت شما لغو شد.</b>\n\n"
                     f"💰 مقدار: <b>{request['amount']} TON</b>\n"
                     f"🔄 <b>{points_to_refund} امتیاز</b> به حساب شما برگشت.\n\n"
-                    f"برای پیگیری با پشتیبانی تماس بگیرید: @{ADMIN_USERNAME}",
+                    f"برای پیگیری: @{OWNER_USERNAME}",
                     parse_mode="HTML"
                 )
             except Exception:
@@ -1151,6 +1442,15 @@ def callback_handler(call):
             return
 
     bot.answer_callback_query(call.id)
+
+
+# -------------------- هندلر فایل‌های غیرمتنی (برای پیام همگانی) --------------------
+@bot.message_handler(
+    content_types=['photo', 'video', 'document', 'audio', 'voice', 'sticker', 'animation', 'video_note'],
+    func=lambda m: user_states.get(m.from_user.id, {}).get("flow") == "broadcast"
+)
+def broadcast_media_handler(message):
+    do_broadcast(message)
 
 
 # -------------------- اجرای ربات --------------------
