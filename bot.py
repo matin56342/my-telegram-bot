@@ -21,8 +21,8 @@ bot = telebot.TeleBot(TOKEN)
 ADMIN_USER_ID = 8204160976
 ADMIN_USERNAME = "SPIDER_FF1"
 
-# کانال‌های جوین اجباری
-GLOBAL_REQUIRED_CHANNELS = ["@testhon_arz", "@testhon_ton"]
+# کانال‌های پیش‌فرض (اگه تو دیتابیس چیزی نبود، از این‌ها استفاده می‌شه)
+DEFAULT_REQUIRED_CHANNELS = ["@testhon_arz", "@testhon_ton"]
 
 # کانال عمومی برای اعلام درخواست‌های برداشت
 WITHDRAWAL_CHANNEL = "@testhon_ton"
@@ -48,6 +48,7 @@ users_col = db["ref_users"]
 referrals_col = db["ref_referrals"]
 withdrawals_col = db["ref_withdrawals"]
 support_col = db["ref_support"]
+settings_col = db["ref_settings"]
 
 user_states = {}
 admin_reply_state = {}
@@ -90,6 +91,54 @@ def is_valid_ton_wallet(address):
     return True
 
 
+def normalize_channel(ch):
+    ch = (ch or "").strip()
+    if not ch:
+        return ""
+    if not ch.startswith("@"):
+        ch = "@" + ch
+    return ch
+
+
+# -------------------- تنظیمات داینامیک --------------------
+def get_required_channels():
+    """خواندن لیست کانال‌های جوین اجباری از دیتابیس."""
+    setting = settings_col.find_one({"_id": "required_channels"})
+    if setting and isinstance(setting.get("value"), list):
+        return setting["value"]
+    return list(DEFAULT_REQUIRED_CHANNELS)
+
+
+def set_required_channels(channels):
+    settings_col.update_one(
+        {"_id": "required_channels"},
+        {"$set": {"value": list(channels), "updated_at": time.time()}},
+        upsert=True
+    )
+
+
+def is_bot_enabled():
+    """وضعیت روشن/خاموش بودن ربات."""
+    setting = settings_col.find_one({"_id": "bot_enabled"})
+    return setting.get("value", True) if setting else True
+
+
+def set_bot_enabled(enabled):
+    settings_col.update_one(
+        {"_id": "bot_enabled"},
+        {"$set": {"value": bool(enabled), "updated_at": time.time()}},
+        upsert=True
+    )
+
+
+def maintenance_message():
+    return (
+        "🛠 <b>ربات موقتاً در حال به‌روزرسانی است.</b>\n\n"
+        "در حال حاضر امکان استفاده از خدمات وجود ندارد.\n"
+        "لطفاً کمی بعد دوباره مراجعه کنید. 🌱"
+    )
+
+
 # -------------------- منوی اصلی (ReplyKeyboard) --------------------
 def main_menu_keyboard(user_id):
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
@@ -104,6 +153,10 @@ def main_menu_keyboard(user_id):
         kb.add(
             types.KeyboardButton("💸 وضعیت برداشت"),
             types.KeyboardButton("📊 آمار کاربران"),
+            types.KeyboardButton("📢 مدیریت کانال‌ها"),
+            types.KeyboardButton(
+                "🔴 خاموش کردن ربات" if is_bot_enabled() else "🟢 روشن کردن ربات"
+            ),
         )
     return kb
 
@@ -127,7 +180,9 @@ def show_main_menu(chat_id, uid, text="🏠 منوی اصلی:"):
 # -------------------- بررسی عضویت --------------------
 def is_member(uid, channels=None):
     if channels is None:
-        channels = GLOBAL_REQUIRED_CHANNELS
+        channels = get_required_channels()
+    if not channels:
+        return True, []
     failed = []
     for ch in channels:
         try:
@@ -140,9 +195,7 @@ def is_member(uid, channels=None):
 
 
 def show_join_message(chat_id, failed_channels):
-    text = (
-        "🔒 <b>برای استفاده از ربات، ابتدا در کانال‌های زیر عضو شوید:</b>\n\n"
-    )
+    text = "🔒 <b>برای استفاده از ربات، ابتدا در کانال‌های زیر عضو شوید:</b>\n\n"
     for ch in failed_channels:
         text += f"• {esc(ch)}\n"
     text += "\nپس از عضویت، دکمه «✅ بررسی عضویت» را بزنید."
@@ -435,6 +488,8 @@ def show_support_section(chat_id, uid):
 
 
 def show_guide_section(chat_id, uid):
+    channels = get_required_channels()
+    channels_str = "، ".join(channels) if channels else "هیچ کانالی تنظیم نشده"
     text = (
         f"📖 <b>راهنمای کامل ربات</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
@@ -473,7 +528,7 @@ def show_guide_section(chat_id, uid):
         f"⚠️ <b>قوانین کلی</b>\n\n"
         f"• استفاده از ربات به معنای پذیرش قوانین است\n"
         f"• در صورت تقلب، حساب شما مسدود می‌شود\n"
-        f"• کانال‌های اجباری: " + "، ".join(GLOBAL_REQUIRED_CHANNELS) + "\n"
+        f"• کانال‌های اجباری: {esc(channels_str)}\n"
     )
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
@@ -517,9 +572,15 @@ def show_admin_stats(chat_id):
     today_users = users_col.count_documents({"joined_at": {"$gte": time.time() - 86400}})
     today_referrals = referrals_col.count_documents({"date": today})
 
+    bot_state = "🟢 روشن" if is_bot_enabled() else "🔴 خاموش"
+    channels = get_required_channels()
+    channels_str = "، ".join(channels) if channels else "هیچ"
+
     text = (
         f"📊 <b>آمار کاربران ربات</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"🤖 <b>وضعیت ربات:</b> {bot_state}\n"
+        f"📢 <b>کانال‌های اجباری:</b> {esc(channels_str)}\n\n"
         f"👥 <b>کاربران:</b>\n"
         f"• کل کاربران: <b>{total_users}</b>\n"
         f"• کاربران ۲۴ ساعت اخیر: <b>{today_users}</b>\n\n"
@@ -538,6 +599,25 @@ def show_admin_stats(chat_id):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(ADMIN_USER_ID))
 
 
+# -------------------- مدیریت کانال‌ها --------------------
+def show_channels_management(chat_id):
+    channels = get_required_channels()
+    text = "📢 <b>مدیریت کانال‌های جوین اجباری</b>\n\n"
+    if not channels:
+        text += "هیچ کانالی تنظیم نشده است.\n"
+    else:
+        text += "📋 <b>کانال‌های فعلی:</b>\n"
+        for i, ch in enumerate(channels, 1):
+            text += f"{i}. {esc(ch)}\n"
+    text += "\n💡 برای افزودن یا حذف کانال، از دکمه‌های زیر استفاده کنید."
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    kb.add(ui_button("➕ افزودن کانال جدید", "admin_add_channel", "success"))
+    for ch in channels:
+        kb.add(ui_button(f"🗑 حذف {ch}", f"admin_del_channel:{ch}", "danger"))
+    kb.add(ui_button("🔙 بازگشت", "admin_back_to_menu", "primary"))
+    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
+
+
 # -------------------- هندلر /start --------------------
 @bot.message_handler(commands=["start"])
 def start_handler(message):
@@ -553,13 +633,17 @@ def start_handler(message):
 
     save_user(message.from_user, referrer_id)
 
+    # اگه ربات خاموشه و کاربر ادمین نیست → پیام تعمیرات
+    if not is_bot_enabled() and not is_admin(uid):
+        bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
+        return
+
     # بررسی عضویت
     member, failed = is_member(uid)
     if not member:
         show_join_message(message.chat.id, failed)
         return
 
-    # اعتبار زیرمجموعه
     credit_referrer_if_needed(uid)
 
     welcome = (
@@ -593,6 +677,9 @@ def start_handler(message):
 def menu_handler(message):
     uid = message.from_user.id
     save_user(message.from_user)
+    if not is_bot_enabled() and not is_admin(uid):
+        bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
+        return
     member, failed = is_member(uid)
     if not member:
         show_join_message(message.chat.id, failed)
@@ -623,6 +710,11 @@ def message_handler(message):
         admin_reply_state.pop(uid, None)
         return
 
+    # اگه ربات خاموشه و کاربر ادمین نیست → پیام تعمیرات
+    if not is_bot_enabled() and not is_admin(uid):
+        bot.send_message(message.chat.id, maintenance_message(), parse_mode="HTML")
+        return
+
     # بررسی عضویت
     member, failed = is_member(uid)
     if not member:
@@ -632,7 +724,6 @@ def message_handler(message):
     # بررسی وضعیت کاربر
     state = user_states.get(uid)
     if state:
-        # لغو
         if text in ("❌ لغو", "/cancel"):
             user_states.pop(uid, None)
             show_main_menu(message.chat.id, uid, "🛑 عملیات لغو شد.")
@@ -642,6 +733,9 @@ def message_handler(message):
             return
         if state.get("flow") == "support":
             handle_support_input(message, state)
+            return
+        if state.get("flow") == "add_channel":
+            handle_add_channel_input(message, state)
             return
 
     # دکمه‌های منوی اصلی
@@ -659,6 +753,27 @@ def message_handler(message):
         show_pending_withdrawals(message.chat.id)
     elif text == "📊 آمار کاربران" and is_admin(uid):
         show_admin_stats(message.chat.id)
+    elif text == "📢 مدیریت کانال‌ها" and is_admin(uid):
+        show_channels_management(message.chat.id)
+    elif text == "🔴 خاموش کردن ربات" and is_admin(uid):
+        set_bot_enabled(False)
+        bot.reply_to(
+            message,
+            "🔴 <b>ربات خاموش شد!</b>\n\n"
+            "از این لحظه، کاربران عادی پیام تعمیرات می‌بینند.\n"
+            "فقط ادمین می‌تواند از ربات استفاده کند.",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
+    elif text == "🟢 روشن کردن ربات" and is_admin(uid):
+        set_bot_enabled(True)
+        bot.reply_to(
+            message,
+            "🟢 <b>ربات روشن شد!</b>\n\n"
+            "از این لحظه، همه کاربران می‌توانند از ربات استفاده کنند.",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
     elif text == "❌ لغو":
         user_states.pop(uid, None)
         show_main_menu(message.chat.id, uid)
@@ -776,6 +891,71 @@ def handle_support_input(message, state):
     )
 
 
+# -------------------- هندلر ورودی افزودن کانال --------------------
+def handle_add_channel_input(message, state):
+    uid = message.from_user.id
+    text = (message.text or "").strip()
+
+    channel = normalize_channel(text)
+    if not channel or len(channel) < 5:
+        bot.reply_to(
+            message,
+            "❌ آیدی کانال معتبر نیست.\nمثال: <code>@mychannel</code> یا <code>mychannel</code>",
+            parse_mode="HTML",
+            reply_markup=withdraw_cancel_keyboard()
+        )
+        return
+
+    # چک ادمین بودن ربات در کانال
+    try:
+        bot_me = bot.get_me()
+        member = bot.get_chat_member(channel, bot_me.id)
+        if member.status not in ("administrator", "creator"):
+            bot.reply_to(
+                message,
+                f"❌ <b>ربات در کانال {esc(channel)} ادمین نیست!</b>\n\n"
+                f"لطفاً ابتدا ربات را در کانال ادمین کنید و سپس دوباره تلاش کنید.",
+                parse_mode="HTML",
+                reply_markup=withdraw_cancel_keyboard()
+            )
+            return
+    except Exception as e:
+        bot.reply_to(
+            message,
+            f"❌ <b>خطا در دسترسی به کانال {esc(channel)}</b>\n\n"
+            f"دلایل احتمالی:\n"
+            f"• آیدی کانال اشتباه است\n"
+            f"• ربات در کانال ادمین نیست\n"
+            f"• کانال وجود ندارد\n\n"
+            f"جزئیات خطا: <code>{esc(str(e)[:200])}</code>",
+            parse_mode="HTML",
+            reply_markup=withdraw_cancel_keyboard()
+        )
+        return
+
+    channels = get_required_channels()
+    if channel in channels:
+        bot.reply_to(
+            message,
+            f"⚠️ کانال {esc(channel)} قبلاً در لیست جوین اجباری است.",
+            parse_mode="HTML",
+            reply_markup=withdraw_cancel_keyboard()
+        )
+        return
+
+    channels.append(channel)
+    set_required_channels(channels)
+    user_states.pop(uid, None)
+
+    bot.reply_to(
+        message,
+        f"✅ <b>کانال {esc(channel)} با موفقیت اضافه شد!</b>\n\n"
+        f"از این لحظه، همه کاربران باید در این کانال هم عضو باشند.",
+        parse_mode="HTML",
+        reply_markup=main_menu_keyboard(uid)
+    )
+
+
 # -------------------- Callback Handler --------------------
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
@@ -845,6 +1025,57 @@ def callback_handler(call):
             f"لطفاً پاسخ خود را بنویسید. پیام شما برای کاربر ارسال می‌شود.",
             parse_mode="HTML"
         )
+        return
+
+    # ---------- مدیریت کانال‌ها ----------
+    if data == "admin_add_channel":
+        if not is_admin(uid):
+            bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
+            return
+        user_states[uid] = {"flow": "add_channel"}
+        bot.answer_callback_query(call.id)
+        bot.send_message(
+            call.message.chat.id,
+            "📢 <b>افزودن کانال جدید</b>\n\n"
+            "آیدی کانال را ارسال کنید:\n"
+            "مثال: <code>@mychannel</code> یا <code>mychannel</code>\n\n"
+            "⚠️ ربات باید در این کانال <b>ادمین</b> باشد.\n\n"
+            "برای لغو، دستور /cancel را بزنید.",
+            parse_mode="HTML",
+            reply_markup=withdraw_cancel_keyboard()
+        )
+        return
+
+    if data.startswith("admin_del_channel:"):
+        if not is_admin(uid):
+            bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
+            return
+        channel_to_delete = data.split(":", 1)[1]
+        channels = get_required_channels()
+        if channel_to_delete in channels:
+            channels.remove(channel_to_delete)
+            set_required_channels(channels)
+            bot.answer_callback_query(call.id, f"✅ کانال {channel_to_delete} حذف شد.")
+            # refresh the management message
+            try:
+                bot.delete_message(call.message.chat.id, call.message.message_id)
+            except Exception:
+                pass
+            show_channels_management(call.message.chat.id)
+        else:
+            bot.answer_callback_query(call.id, "❌ کانال پیدا نشد.", show_alert=True)
+        return
+
+    if data == "admin_back_to_menu":
+        if not is_admin(uid):
+            bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
+            return
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        show_main_menu(call.message.chat.id, uid)
         return
 
     # ---------- تایید/رد برداشت ----------
