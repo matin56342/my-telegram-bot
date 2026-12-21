@@ -33,28 +33,6 @@ MAX_WITHDRAWAL_TON = 0.1
 MIN_WITHDRAWAL_POINTS = 10
 DAILY_REFERRAL_LIMIT = 20
 
-# 🔴 کدهای رفرال خودت رو اینجا جایگزین کن
-AFFILIATE_EXCHANGES = [
-    {
-        "name": "نوبیتکس",
-        "emoji": "🟢",
-        "url": "https://nobitex.ir/register?ref=YOUR_NOBITEX_CODE",
-        "description": "صرافی ایرانی - خرید TON با تومان"
-    },
-    {
-        "name": "والکس",
-        "emoji": "🔵",
-        "url": "https://wallex.ir/register?ref=YOUR_WALLEX_CODE",
-        "description": "صرافی ایرانی - خرید سریع TON"
-    },
-    {
-        "name": "بیت 24",
-        "emoji": "⚫",
-        "url": "https://bit24.cash/register?ref=YOUR_BIT24_CODE",
-        "description": "صرافی ایرانی - خرید TON"
-    },
-]
-
 # -------------------- اتصال به دیتابیس --------------------
 client = MongoClient(
     MONGO_URI,
@@ -69,7 +47,6 @@ referrals_col = db["ref_referrals"]
 withdrawals_col = db["ref_withdrawals"]
 support_col = db["ref_support"]
 settings_col = db["ref_settings"]
-affiliate_clicks_col = db["affiliate_clicks"]
 admins_col = db["ref_admins"]
 
 user_states = {}
@@ -199,7 +176,6 @@ def main_menu_keyboard(user_id):
     kb.add(
         types.KeyboardButton("👥 زیرمجموعه‌گیری"),
         types.KeyboardButton("💎 تون رایگان"),
-        types.KeyboardButton("🛒 خرید TON"),
         types.KeyboardButton("👤 حساب کاربری"),
         types.KeyboardButton("📞 پشتیبانی"),
         types.KeyboardButton("📖 راهنما"),
@@ -447,24 +423,6 @@ def edit_withdrawal_channel_message(request, new_status):
         print(f"Error editing channel message: {e}")
 
 
-# -------------------- بخش خرید TON (افیلیت) --------------------
-def show_buy_ton_section(chat_id, uid):
-    if not AFFILIATE_EXCHANGES:
-        bot.send_message(chat_id, "⚠️ صرافی‌ای تنظیم نشده است.")
-        return
-    text = (
-        f"🛒 <b>خرید TON</b>\n\n"
-        f"از صرافی‌های زیر می‌توانید TON خریداری کنید:\n\n"
-        f"💡 با کلیک روی هر صرافی، به صفحه ثبت‌نام با <b>لینک اختصاصی</b> هدایت می‌شوید.\n"
-        f"🎁 با ثبت‌نام از این لینک‌ها، از <b>تخفیف کارمزد</b> بهره‌مند می‌شوید.\n\n"
-        f"👇 <b>صرافی موردنظر را انتخاب کنید:</b>"
-    )
-    kb = types.InlineKeyboardMarkup(row_width=1)
-    for idx, ex in enumerate(AFFILIATE_EXCHANGES):
-        kb.add(ui_button(f"{ex['emoji']} {ex['name']}", f"buy_ton_{idx}", "primary"))
-    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
-
-
 # -------------------- بخش‌های کاربری --------------------
 def show_referral_section(chat_id, uid):
     user = get_user(uid)
@@ -590,15 +548,10 @@ def show_guide_section(chat_id, uid):
         f"• درخواست در کانال <b>@{WITHDRAWAL_CHANNEL.lstrip('@')}</b> اعلام می‌شود\n"
         f"• پس از تایید مدیریت، تون واریز می‌شود\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"🛒 <b>۳. خرید TON</b>\n\n"
-        f"• از بخش «خرید TON» می‌توانید TON را از صرافی‌های معتبر بخرید.\n"
-        f"• با کلیک روی هر صرافی، به صفحه ثبت‌نام با <b>لینک اختصاصی</b> هدایت می‌شوید.\n"
-        f"• ثبت‌نام از این لینک‌ها <b>تخفیف کارمزد</b> دارد.\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"👤 <b>۴. حساب کاربری</b>\n\n"
+        f"👤 <b>۳. حساب کاربری</b>\n\n"
         f"مشاهده آمار کامل حساب کاربری.\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"📞 <b>۵. پشتیبانی</b>\n\n"
+        f"📞 <b>۴. پشتیبانی</b>\n\n"
         f"ارتباط مستقیم با مدیریت <b>@{OWNER_USERNAME}</b>.\n\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"⚠️ <b>قوانین:</b>\n"
@@ -906,8 +859,6 @@ def message_handler(message):
         show_referral_section(message.chat.id, uid)
     elif text == "💎 تون رایگان":
         show_free_ton_section(message.chat.id, uid)
-    elif text == "🛒 خرید TON":
-        show_buy_ton_section(message.chat.id, uid)
     elif text == "👤 حساب کاربری":
         show_account_section(message.chat.id, uid, message.from_user)
     elif text == "📞 پشتیبانی":
@@ -1202,43 +1153,6 @@ def callback_handler(call):
             f"⚠️ فقط عدد وارد کنید (مثال: <code>0.1</code>)",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
-        )
-        return
-
-    # ---------- خرید TON (افیلیت) ----------
-    if data.startswith("buy_ton_"):
-        try:
-            idx = int(data.split("_")[2])
-        except (IndexError, ValueError):
-            bot.answer_callback_query(call.id, "❌ درخواست نامعتبر.", show_alert=True)
-            return
-        if idx < 0 or idx >= len(AFFILIATE_EXCHANGES):
-            bot.answer_callback_query(call.id, "❌ صرافی پیدا نشد.", show_alert=True)
-            return
-        ex = AFFILIATE_EXCHANGES[idx]
-        # ثبت کلیک
-        try:
-            affiliate_clicks_col.insert_one({
-                "user_id": str(uid),
-                "exchange": ex["name"],
-                "clicked_at": time.time()
-            })
-        except Exception:
-            pass
-        bot.answer_callback_query(call.id, f"✅ در حال انتقال به {ex['name']}...")
-        kb = types.InlineKeyboardMarkup(row_width=1)
-        kb.add(types.InlineKeyboardButton(
-            f"{ex['emoji']} رفتن به {ex['name']}",
-            url=ex["url"]
-        ))
-        bot.send_message(
-            call.message.chat.id,
-            f"{ex['emoji']} <b>{ex['name']}</b>\n\n"
-            f"📝 {esc(ex['description'])}\n\n"
-            f"👇 برای ثبت‌نام و خرید TON، روی دکمه زیر بزنید:\n\n"
-            f"🎁 با ثبت‌نام از این لینک، از <b>تخفیف کارمزد</b> بهره‌مند می‌شوید.",
-            parse_mode="HTML",
-            reply_markup=kb
         )
         return
 
