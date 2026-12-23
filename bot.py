@@ -28,7 +28,6 @@ if not MONGO_URI:
 
 bot = telebot.TeleBot(TOKEN)
 
-# مالک اصلی ربات
 OWNER_USER_ID = 8204160976
 OWNER_USERNAME = "SPIDER_FF1"
 
@@ -36,73 +35,59 @@ DEFAULT_REQUIRED_CHANNELS = ["@testhon_arz", "@testhon_ton"]
 WITHDRAWAL_CHANNEL = "@testhon_ton"
 
 # --- اقتصاد امتیاز ---
-POINTS_PER_TON = 1000          # ۱۰۰۰ امتیاز = ۱ TON
-MIN_WITHDRAWAL_TON = 0.1       # حداقل برداشت ۰.۱ TON
-MAX_WITHDRAWAL_TON = 0.1       # سقف هر برداشت ۰.۱ TON
-MIN_WITHDRAWAL_POINTS = 100    # ۱۰۰ امتیاز = ۰.۱ TON
+POINTS_PER_TON = 1000
+MIN_WITHDRAWAL_TON = 0.1
+MAX_WITHDRAWAL_TON = 0.1
+MIN_WITHDRAWAL_POINTS = 100
 
-# --- امتیازهای روزانه (جمعاً ۵۰ امتیاز در روز) ---
+# --- امتیازهای روزانه ---
 POINTS_CHECKIN = 5
 POINTS_CHECKIN_DAY7 = 20
 POINTS_QUIZ = 15
-SPIN_REWARDS = [5, 8, 10, 10, 12, 15, 20]  # میانگین ~۱۱.۴
-POINTS_MGRAM_TASK = 5          # هر تسک تایید شده
-MGRAM_DAILY_TASK_LIMIT = 4     # حداکثر ۴ تسک = ۲۰ امتیاز در روز
-POINTS_PER_REFERRAL = 2
-DAILY_REFERRAL_LIMIT = 5       # حداکثر ۵ دعوت در روز = ۱۰ امتیاز اضافه
+SPIN_REWARDS = [5, 8, 10, 10, 12, 15, 20]
+POINTS_MGRAM_TASK = 5
+MGRAM_DAILY_TASK_LIMIT = 4
+POINTS_PER_REFERRAL = 5
+DAILY_REFERRAL_LIMIT = 20
+
+# --- شرط‌بندی فوتبال ---
+BET_AMOUNTS = [10, 20, 30]
+DAILY_BET_LIMIT = 3
+BET_WIN_MULTIPLIER = 2
+BET_FEE_PERCENT = 5
 
 # بانک سوالات کوییز
 QUIZ_BANK = [
-    {
-        "q": "ارز دیجیتال TON متعلق به کدام شبکه است؟",
-        "options": ["اتریوم", "تلگرام (The Open Network)", "بایننس اسمارت چین", "سولانا"],
-        "correct": 1
-    },
-    {
-        "q": "واحد کوچک‌ترین بخش ارز TON چه نام دارد؟",
-        "options": ["Satoshi", "Wei", "NanoTON", "Lamport"],
-        "correct": 2
-    },
-    {
-        "q": "تلگرام در کدام سال شبکه TON را معرفی کرد؟",
-        "options": ["2017", "2018", "2020", "2022"],
-        "correct": 1
-    },
-    {
-        "q": "کیف پول معروف برای نگهداری TON کدام است؟",
-        "options": ["MetaMask", "Tonkeeper", "Trust Wallet", "Exodus"],
-        "correct": 1
-    },
-    {
-        "q": "کدام پروتکل استیکینگ TON شناخته‌شده‌تر است؟",
-        "options": ["Lido", "Tonstakers", "Rocket Pool", "Marinade"],
-        "correct": 1
-    },
-    {
-        "q": "بلاک‌چین TON از چه مکانیزم اجماعی استفاده می‌کند؟",
-        "options": ["Proof of Work", "Proof of Stake", "Delegated PoS", "Byzantine Fault Tolerant PoS"],
-        "correct": 3
-    },
-    {
-        "q": "عبارت UQ در آدرس ولت TON نشان‌دهنده چیست؟",
-        "options": ["نوع آدرس (غیرقابل‌بازگشت)", "شبکه تست", "کیف پول سرد", "قرارداد هوشمند"],
-        "correct": 0
-    },
-    {
-        "q": "کدام ربات تلگرامی بر پایه TON محبوب شد و توکن Notcoin را معرفی کرد؟",
-        "options": ["Hamster Kombat", "Notcoin", "Catizen", "Yescoin"],
-        "correct": 1
-    },
-    {
-        "q": "واحد محاسبه کارمزد شبکه TON چیست؟",
-        "options": ["Gas", "TON", "Jetton", "NanoTON"],
-        "correct": 1
-    },
-    {
-        "q": "در TON، توکن‌های روی شبکه چه نامیده می‌شوند؟",
-        "options": ["ERC-20", "BEP-20", "Jettons", "SPL"],
-        "correct": 2
-    },
+    {"q": "ارز دیجیتال TON متعلق به کدام شبکه است؟",
+     "options": ["اتریوم", "تلگرام (The Open Network)", "بایننس اسمارت چین", "سولانا"],
+     "correct": 1},
+    {"q": "واحد کوچک‌ترین بخش ارز TON چه نام دارد؟",
+     "options": ["Satoshi", "Wei", "NanoTON", "Lamport"],
+     "correct": 2},
+    {"q": "تلگرام در کدام سال شبکه TON را معرفی کرد؟",
+     "options": ["2017", "2018", "2020", "2022"],
+     "correct": 1},
+    {"q": "کیف پول معروف برای نگهداری TON کدام است؟",
+     "options": ["MetaMask", "Tonkeeper", "Trust Wallet", "Exodus"],
+     "correct": 1},
+    {"q": "کدام پروتکل استیکینگ TON شناخته‌شده‌تر است؟",
+     "options": ["Lido", "Tonstakers", "Rocket Pool", "Marinade"],
+     "correct": 1},
+    {"q": "بلاک‌چین TON از چه مکانیزم اجماعی استفاده می‌کند؟",
+     "options": ["Proof of Work", "Proof of Stake", "Delegated PoS", "Byzantine Fault Tolerant PoS"],
+     "correct": 3},
+    {"q": "عبارت UQ در آدرس ولت TON نشان‌دهنده چیست؟",
+     "options": ["نوع آدرس (غیرقابل‌بازگشت)", "شبکه تست", "کیف پول سرد", "قرارداد هوشمند"],
+     "correct": 0},
+    {"q": "کدام ربات تلگرامی بر پایه TON محبوب شد و توکن Notcoin را معرفی کرد؟",
+     "options": ["Hamster Kombat", "Notcoin", "Catizen", "Yescoin"],
+     "correct": 1},
+    {"q": "واحد محاسبه کارمزد شبکه TON چیست؟",
+     "options": ["Gas", "TON", "Jetton", "NanoTON"],
+     "correct": 1},
+    {"q": "در TON، توکن‌های روی شبکه چه نامیده می‌شوند؟",
+     "options": ["ERC-20", "BEP-20", "Jettons", "SPL"],
+     "correct": 2},
 ]
 
 # -------------------- اتصال به دیتابیس --------------------
@@ -124,12 +109,16 @@ daily_checks_col = db["daily_checks"]
 spins_col = db["spins"]
 quizzes_col = db["quizzes"]
 mgram_logs_col = db["mgram_task_logs"]
+football_bets_col = db["football_bets"]
 
 user_states = {}
 admin_reply_state = {}
 BOT_USERNAME = ""
 
 IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
+
+# خط جداکننده مدرن
+DIV = "━━━━━━━━━━━━━━━"
 
 
 # -------------------- ابزارهای کمکی --------------------
@@ -182,10 +171,41 @@ def get_bot_username():
 
 
 def ui_button(text, callback_data, color="primary"):
+    """
+    دکمه مدرن با رنگ‌بندی شیشه‌ای:
+    - success = 🟢 سبز
+    - danger  = 🔴 قرمز
+    - warning = 🟡 زرد
+    - primary = 🔵 آبی
+    """
+    emoji_map = {
+        "success": "🟢",
+        "danger": "🔴",
+        "warning": "🟡",
+        "primary": "🔵",
+    }
+    prefix = emoji_map.get(color, "")
+    styled_text = f"{prefix} {text}" if prefix else text
     try:
-        return types.InlineKeyboardButton(text, callback_data=callback_data, style=color)
+        return types.InlineKeyboardButton(styled_text, callback_data=callback_data, style=color)
     except TypeError:
-        return types.InlineKeyboardButton(text, callback_data=callback_data)
+        return types.InlineKeyboardButton(styled_text, callback_data=callback_data)
+
+
+def url_button(text, url, color="primary"):
+    """دکمه لینک با رنگ‌بندی شیشه‌ای"""
+    emoji_map = {
+        "success": "🟢",
+        "danger": "🔴",
+        "warning": "🟡",
+        "primary": "🔵",
+    }
+    prefix = emoji_map.get(color, "")
+    styled_text = f"{prefix} {text}" if prefix else text
+    try:
+        return types.InlineKeyboardButton(styled_text, url=url, style=color)
+    except TypeError:
+        return types.InlineKeyboardButton(styled_text, url=url)
 
 
 def get_today_str():
@@ -257,9 +277,10 @@ def set_bot_enabled(enabled):
 
 def maintenance_message():
     return (
-        "🛠 <b>ربات موقتاً در حال به‌روزرسانی است.</b>\n\n"
-        "در حال حاضر امکان استفاده از خدمات وجود ندارد.\n"
-        "لطفاً کمی بعد دوباره مراجعه کنید. 🌱"
+        f"🛠 <b>ربات موقتاً در حال به‌روزرسانی است.</b>\n\n"
+        f"{DIV}\n"
+        f"در حال حاضر امکان استفاده از خدمات وجود ندارد.\n"
+        f"لطفاً کمی بعد دوباره مراجعه کنید. 🌱"
     )
 
 
@@ -270,6 +291,7 @@ def main_menu_keyboard(user_id):
         types.KeyboardButton("📅 چک‌این روزانه"),
         types.KeyboardButton("🎰 چرخ شانس"),
         types.KeyboardButton("🧠 کوییز روزانه"),
+        types.KeyboardButton("⚽ شرط‌بندی فوتبال"),
         types.KeyboardButton("📢 تسک‌های درآمدی"),
         types.KeyboardButton("💎 امتیاز و برداشت"),
         types.KeyboardButton("📈 قیمت TON"),
@@ -335,16 +357,16 @@ def is_member(uid, channels=None):
 
 
 def show_join_message(chat_id, failed_channels):
-    text = "🔒 <b>برای استفاده از ربات، ابتدا در کانال‌های زیر عضو شوید:</b>\n\n"
+    text = (
+        f"🔒 <b>برای استفاده از ربات، ابتدا در کانال‌های زیر عضو شوید:</b>\n\n"
+        f"{DIV}\n"
+    )
     for ch in failed_channels:
-        text += f"• {esc(ch)}\n"
-    text += "\nپس از عضویت، دکمه «✅ بررسی عضویت» را بزنید."
+        text += f"  • {esc(ch)}\n"
+    text += f"\n💡 پس از عضویت، دکمه «بررسی عضویت» را بزنید."
     kb = types.InlineKeyboardMarkup(row_width=1)
     for ch in failed_channels:
-        kb.add(types.InlineKeyboardButton(
-            f"📢 عضویت در {ch}",
-            url=f"https://t.me/{ch.lstrip('@')}"
-        ))
+        kb.add(url_button(f"📢 عضویت در {ch}", f"https://t.me/{ch.lstrip('@')}", "primary"))
     kb.add(ui_button("✅ بررسی عضویت", "check_membership", "success"))
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
@@ -386,9 +408,28 @@ def get_user(uid):
 
 
 def add_points(uid, amount):
+    if amount == 0:
+        return
+    inc_fields = {"points": amount}
+    if amount > 0:
+        inc_fields["total_points_earned"] = amount
     users_col.update_one(
         {"user_id": str(uid)},
-        {"$inc": {"points": amount, "total_points_earned": amount}}
+        {
+            "$inc": inc_fields,
+            "$setOnInsert": {
+                "first_name": "مدیریت" if is_owner(uid) else "",
+                "username": "",
+                "referred_by": None,
+                "referred_credited": True,
+                "joined_at": time.time(),
+                "last_seen": time.time(),
+                "total_quizzes_correct": 0,
+                "total_spins": 0,
+                "total_mgram_tasks": 0
+            }
+        },
+        upsert=True
     )
 
 
@@ -411,17 +452,17 @@ def credit_referrer_if_needed(user_id):
         return False
     referrer_id = user.get("referred_by")
     if not referrer_id or str(referrer_id) == uid:
+        users_col.update_one({"user_id": uid}, {"$set": {"referred_credited": True}})
         return False
     referrer = get_user(referrer_id)
     if not referrer:
+        users_col.update_one({"user_id": uid}, {"$set": {"referred_credited": True}})
         return False
 
     today = get_today_str()
-    today_count = referrals_col.count_documents({
-        "referrer_id": str(referrer_id),
-        "date": today
-    })
+    today_count = referrals_col.count_documents({"referrer_id": str(referrer_id), "date": today})
     if today_count >= DAILY_REFERRAL_LIMIT:
+        users_col.update_one({"user_id": uid}, {"$set": {"referred_credited": True}})
         return False
 
     referrals_col.insert_one({
@@ -432,16 +473,14 @@ def credit_referrer_if_needed(user_id):
         "created_at": time.time()
     })
     add_points(referrer_id, POINTS_PER_REFERRAL)
-    users_col.update_one(
-        {"user_id": uid},
-        {"$set": {"referred_credited": True}}
-    )
+    users_col.update_one({"user_id": uid}, {"$set": {"referred_credited": True}})
 
     try:
         new_points = get_user(referrer_id).get("points", 0)
         bot.send_message(
             int(referrer_id),
             f"🎉 <b>یک زیرمجموعه جدید!</b>\n\n"
+            f"{DIV}\n"
             f"👤 کاربر جدید با لینک شما عضو شد.\n"
             f"💰 <b>+{POINTS_PER_REFERRAL} امتیاز</b> به حساب شما اضافه شد.\n"
             f"📊 مجموع امتیازات: <b>{new_points}</b>\n"
@@ -453,21 +492,15 @@ def credit_referrer_if_needed(user_id):
     return True
 
 
-# -------------------- بخش چک‌این روزانه --------------------
+# -------------------- چک‌این روزانه --------------------
 def show_daily_checkin(chat_id, uid):
     today = get_today_str()
     existing = daily_checks_col.find_one({"user_id": str(uid), "date": today})
 
-    # محاسبه استریک فعلی
-    last_check = daily_checks_col.find_one(
-        {"user_id": str(uid)},
-        sort=[("created_at", -1)]
-    )
-    current_streak = last_check.get("streak", 0) if last_check else 0
-
     if existing:
         text = (
             f"📅 <b>چک‌این روزانه</b>\n\n"
+            f"{DIV}\n"
             f"✅ شما امروز چک‌این کرده‌اید!\n"
             f"💰 امتیاز امروز: <b>+{existing.get('points', 0)}</b>\n"
             f"🔥 استریک فعلی: <b>{existing.get('streak', 1)}</b> روز\n\n"
@@ -476,7 +509,6 @@ def show_daily_checkin(chat_id, uid):
         bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
         return
 
-    # هنوز چک‌این نکرده
     yesterday = get_yesterday_str()
     yesterday_check = daily_checks_col.find_one({"user_id": str(uid), "date": yesterday})
 
@@ -501,6 +533,7 @@ def show_daily_checkin(chat_id, uid):
 
     text = (
         f"📅 <b>چک‌این روزانه</b>\n\n"
+        f"{DIV}\n"
         f"✅ چک‌این موفق!\n"
         f"💰 <b>+{reward} امتیاز</b> به حساب شما اضافه شد.\n"
         f"🔥 استریک فعلی: <b>{new_streak}</b> روز{bonus_text}\n\n"
@@ -509,13 +542,14 @@ def show_daily_checkin(chat_id, uid):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
-# -------------------- بخش چرخ شانس --------------------
+# -------------------- چرخ شانس --------------------
 def show_lucky_spin(chat_id, uid):
     today = get_today_str()
     existing = spins_col.find_one({"user_id": str(uid), "date": today})
     if existing:
         text = (
             f"🎰 <b>چرخ شانس روزانه</b>\n\n"
+            f"{DIV}\n"
             f"⏳ امروز از چرخ شانس استفاده کرده‌اید!\n"
             f"🎁 جایزه امروز: <b>+{existing.get('reward', 0)} امتیاز</b>\n\n"
             f"فردا دوباره شانس خود را امتحان کنید!"
@@ -535,6 +569,7 @@ def show_lucky_spin(chat_id, uid):
 
     text = (
         f"🎰 <b>چرخ شانس</b>\n\n"
+        f"{DIV}\n"
         f"🎉 مبارک باشد!\n"
         f"🎁 جایزه شما: <b>+{reward} امتیاز</b>\n\n"
         f"📊 امتیاز کل: <b>{get_user(uid).get('points', 0)}</b>"
@@ -542,7 +577,7 @@ def show_lucky_spin(chat_id, uid):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
-# -------------------- بخش کوییز روزانه --------------------
+# -------------------- کوییز روزانه --------------------
 def show_daily_quiz(chat_id, uid):
     today = get_today_str()
     existing = quizzes_col.find_one({"user_id": str(uid), "date": today})
@@ -550,8 +585,9 @@ def show_daily_quiz(chat_id, uid):
         status = "✅ درست" if existing.get("correct") else "❌ غلط"
         text = (
             f"🧠 <b>کوییز روزانه</b>\n\n"
+            f"{DIV}\n"
             f"شما امروز به کوییز پاسخ داده‌اید.\n"
-            f"نتیجه: {status}\n"
+            f"نتیجه: {status}\n\n"
             f"📅 فردا کوییز جدید در انتظار شماست!"
         )
         bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
@@ -562,24 +598,78 @@ def show_daily_quiz(chat_id, uid):
 
     text = (
         f"🧠 <b>کوییز روزانه</b>\n\n"
+        f"{DIV}\n"
         f"❓ <b>{esc(q['q'])}</b>\n\n"
-        f"💡 پاسخ درست = <b>+{POINTS_QUIZ} امتیاز</b>"
+        f"💡 پاسخ درست = <b>+{POINTS_QUIZ} امتیاز</b>\n\n"
+        f"👇 گزینه صحیح را انتخاب کنید:"
     )
-    kb = types.InlineKeyboardMarkup(row_width=1)
+    kb = types.InlineKeyboardMarkup(row_width=2)
     for i, opt in enumerate(q["options"]):
-        kb.add(types.InlineKeyboardButton(
-            f"{'ABCD'[i]}) {opt}",
-            callback_data=f"quiz_ans:{q_idx}:{i}"
-        ))
+        kb.add(ui_button(f"{'ABCD'[i]}) {opt}", f"quiz_ans:{q_idx}:{i}", "primary"))
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
-# -------------------- بخش تسک‌های MGRAM --------------------
+# -------------------- شرط‌بندی فوتبال --------------------
+def show_football_betting(chat_id, uid):
+    today = get_today_str()
+    today_bets = football_bets_col.count_documents({"user_id": str(uid), "date": today})
+    remaining_bets = max(0, DAILY_BET_LIMIT - today_bets)
+
+    if remaining_bets == 0:
+        bot.send_message(
+            chat_id,
+            f"⚽ <b>شرط‌بندی فوتبال</b>\n\n"
+            f"{DIV}\n"
+            f"❌ سهمیه امروز شما تکمیل شده است ({DAILY_BET_LIMIT} شرط در روز).\n\n"
+            f"📅 فردا دوباره شانس خود را امتحان کنید!",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
+        return
+
+    user = get_user(uid)
+    points = user.get("points", 0) if user else 0
+    if points < min(BET_AMOUNTS):
+        bot.send_message(
+            chat_id,
+            f"⚽ <b>شرط‌بندی فوتبال</b>\n\n"
+            f"{DIV}\n"
+            f"❌ امتیاز کافی ندارید.\n"
+            f"حداقل امتیاز برای شرط‌بندی: <b>{min(BET_AMOUNTS)}</b>\n"
+            f"💰 امتیاز فعلی شما: <b>{points}</b>",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
+        return
+
+    text = (
+        f"⚽ <b>شرط‌بندی فوتبال</b>\n\n"
+        f"{DIV}\n"
+        f"🎯 <b>قوانین:</b>\n"
+        f"  • پیش‌بینی: گل می‌شود یا نمی‌شود\n"
+        f"  • در صورت برد: مبلغ شرط <b>× 2</b> (منهای ۵٪ کارمزد)\n"
+        f"  • در صورت باخت: کل مبلغ شرط از دست می‌رود\n"
+        f"  • سقف روزانه: <b>{DAILY_BET_LIMIT}</b> شرط\n\n"
+        f"📊 سهمیه امروز: <b>{remaining_bets}</b> از <b>{DAILY_BET_LIMIT}</b>\n"
+        f"💰 امتیاز فعلی شما: <b>{points}</b>\n\n"
+        f"👇 <b>مبلغ شرط را انتخاب کنید:</b>"
+    )
+    kb = types.InlineKeyboardMarkup(row_width=3)
+    for amt in BET_AMOUNTS:
+        if points >= amt:
+            kb.add(ui_button(f"{amt} امتیاز", f"bet_amount:{amt}", "success"))
+        else:
+            kb.add(ui_button(f"{amt} امتیاز", f"bet_insufficient:{amt}", "danger"))
+    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
+
+
+# -------------------- تسک‌های MGRAM --------------------
 def show_mgram_tasks_section(chat_id, uid):
     tasks = get_sponsor_tasks(uid)
     if not tasks:
         text = (
             f"📢 <b>تسک‌های درآمدی</b>\n\n"
+            f"{DIV}\n"
             f"⏳ در حال حاضر تسک فعالی برای شما وجود ندارد.\n"
             f"لطفاً کمی بعد دوباره سر بزنید.\n\n"
             f"💡 در این بخش با انجام تسک‌های تبلیغاتی، هم امتیاز می‌گیرید و هم از رشد ربات حمایت می‌کنید."
@@ -593,15 +683,16 @@ def show_mgram_tasks_section(chat_id, uid):
 
     text = (
         f"📢 <b>تسک‌های درآمدی MGRAM</b>\n\n"
+        f"{DIV}\n"
         f"💡 هر تسک تاییدشده = <b>+{POINTS_MGRAM_TASK} امتیاز</b>\n"
         f"📊 سهمیه امروز شما: <b>{done_today}/{MGRAM_DAILY_TASK_LIMIT}</b>\n\n"
-        f"👇 روی لینک‌های زیر عضو شوید، سپس دکمه «✅ بررسی تسک‌ها» را بزنید:"
+        f"👇 روی لینک‌های زیر عضو شوید، سپس دکمه «بررسی تسک‌ها» را بزنید:"
     )
     kb = build_tasks_keyboard(tasks, "mgram_daily")
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
-# -------------------- بخش قیمت TON --------------------
+# -------------------- قیمت TON --------------------
 def show_ton_price(chat_id, uid):
     price = get_ton_price_usd()
     user = get_user(uid) or {}
@@ -611,6 +702,7 @@ def show_ton_price(chat_id, uid):
     if price:
         text = (
             f"📈 <b>قیمت لحظه‌ای TON</b>\n\n"
+            f"{DIV}\n"
             f"💵 قیمت: <b>{price:.4f} دلار</b>\n\n"
             f"💰 <b>امتیاز شما:</b> {points}\n"
             f"💎 <b>معادل TON:</b> {ton_value:.4f} TON\n"
@@ -619,6 +711,7 @@ def show_ton_price(chat_id, uid):
     else:
         text = (
             f"📈 <b>قیمت TON</b>\n\n"
+            f"{DIV}\n"
             f"⚠️ در حال حاضر دریافت قیمت ممکن نیست.\n"
             f"لطفاً کمی بعد دوباره امتحان کنید.\n\n"
             f"💰 امتیاز شما: <b>{points}</b>\n"
@@ -627,7 +720,7 @@ def show_ton_price(chat_id, uid):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
-# -------------------- بخش دعوت دوستان --------------------
+# -------------------- دعوت دوستان --------------------
 def show_referral_section(chat_id, uid):
     user = get_user(uid)
     if not user:
@@ -642,24 +735,26 @@ def show_referral_section(chat_id, uid):
 
     text = (
         f"👥 <b>دعوت دوستان</b>\n\n"
+        f"{DIV}\n"
         f"🔗 <b>لینک اختصاصی شما:</b>\n"
         f"<code>{esc(ref_link)}</code>\n\n"
         f"📊 <b>آمار شما:</b>\n"
-        f"• کل دعوت‌ها: <b>{total_count}</b> نفر\n"
-        f"• امروز: <b>{today_count}</b> از <b>{DAILY_REFERRAL_LIMIT}</b> نفر\n"
-        f"• 💰 امتیاز فعلی: <b>{points}</b>\n\n"
+        f"  • کل دعوت‌ها: <b>{total_count}</b> نفر\n"
+        f"  • امروز: <b>{today_count}</b> از <b>{DAILY_REFERRAL_LIMIT}</b> نفر\n"
+        f"  • 💰 امتیاز فعلی: <b>{points}</b>\n\n"
         f"💡 هر عضو جدید = <b>+{POINTS_PER_REFERRAL} امتیاز</b>\n"
         f"⚠️ سقف روزانه: <b>{DAILY_REFERRAL_LIMIT}</b> نفر"
     )
     kb = types.InlineKeyboardMarkup(row_width=1)
-    kb.add(types.InlineKeyboardButton(
+    kb.add(url_button(
         "📤 اشتراک‌گذاری لینک",
-        url=f"https://t.me/share/url?url={ref_link}&text=🎁 با این لینک عضو شو و امتیاز بگیر!"
+        f"https://t.me/share/url?url={ref_link}&text=🎁 با این لینک عضو شو و امتیاز بگیر!",
+        "primary"
     ))
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
-# -------------------- بخش امتیاز و برداشت --------------------
+# -------------------- امتیاز و برداشت --------------------
 def show_free_ton_section(chat_id, uid):
     user = get_user(uid)
     if not user:
@@ -669,12 +764,13 @@ def show_free_ton_section(chat_id, uid):
     ton_value = points / POINTS_PER_TON
     text = (
         f"💎 <b>امتیاز و برداشت</b>\n\n"
+        f"{DIV}\n"
         f"💰 <b>امتیاز فعلی:</b> {points}\n"
         f"💎 <b>معادل تون:</b> {ton_value:.4f} TON\n\n"
         f"📌 <b>قوانین برداشت:</b>\n"
-        f"• حداقل امتیاز: <b>{MIN_WITHDRAWAL_POINTS}</b> ({MIN_WITHDRAWAL_TON} TON)\n"
-        f"• حداکثر در هر بار: <b>{MAX_WITHDRAWAL_TON} TON</b>\n"
-        f"• پس از درخواست، مدیریت ولت شما را بررسی و تون را واریز می‌کند\n\n"
+        f"  • حداقل امتیاز: <b>{MIN_WITHDRAWAL_POINTS}</b> ({MIN_WITHDRAWAL_TON} TON)\n"
+        f"  • حداکثر در هر بار: <b>{MAX_WITHDRAWAL_TON} TON</b>\n"
+        f"  • پس از درخواست، مدیریت ولت شما را بررسی و تون را واریز می‌کند\n\n"
     )
     kb = types.InlineKeyboardMarkup(row_width=1)
     if points >= MIN_WITHDRAWAL_POINTS:
@@ -686,7 +782,7 @@ def show_free_ton_section(chat_id, uid):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
-# -------------------- بخش حساب کاربری --------------------
+# -------------------- حساب کاربری --------------------
 def show_account_section(chat_id, uid, tg_user):
     user = get_user(uid)
     if not user:
@@ -698,11 +794,7 @@ def show_account_section(chat_id, uid, tg_user):
     approved_withdrawals = [w for w in withdrawals if w.get("status") == "approved"]
     total_withdrawn = sum(w.get("amount", 0) for w in approved_withdrawals)
 
-    # استریک فعلی
-    last_check = daily_checks_col.find_one(
-        {"user_id": str(uid)},
-        sort=[("created_at", -1)]
-    )
+    last_check = daily_checks_col.find_one({"user_id": str(uid)}, sort=[("created_at", -1)])
     streak = last_check.get("streak", 0) if last_check else 0
 
     quizzes_correct = user.get("total_quizzes_correct", 0)
@@ -714,30 +806,34 @@ def show_account_section(chat_id, uid, tg_user):
 
     text = (
         f"👤 <b>حساب کاربری</b>\n\n"
+        f"{DIV}\n"
         f"🆔 آیدی: <code>{uid}</code>\n"
         f"📛 نام: {esc(user.get('first_name', tg_user.first_name))}\n"
         f"🔗 یوزرنیم: {username}\n"
         f"📅 تاریخ عضویت: {joined_date}\n\n"
+        f"{DIV}\n"
         f"💰 <b>امتیاز فعلی:</b> {points}\n"
-        f"💎 <b>معادل تون:</b> {points / POINTS_PER_TON:.4f} TON\n"
-        f"🔥 <b>استریک چک‌این:</b> {streak} روز\n"
-        f"🧠 <b>کوییز درست:</b> {quizzes_correct}\n"
-        f"🎰 <b>چرخش‌ها:</b> {spins_count}\n"
-        f"📢 <b>تسک‌های تاییدشده:</b> {mgram_tasks_count}\n"
-        f"👥 <b>دعوت‌ها:</b> {total_refs} نفر\n"
-        f"💸 <b>مجموع برداشت تایید شده:</b> {total_withdrawn:.4f} TON"
+        f"💎 <b>معادل تون:</b> {points / POINTS_PER_TON:.4f} TON\n\n"
+        f"📊 <b>فعالیت‌ها:</b>\n"
+        f"  🔥 استریک: <b>{streak}</b> روز\n"
+        f"  🧠 کوییز درست: <b>{quizzes_correct}</b>\n"
+        f"  🎰 چرخش‌ها: <b>{spins_count}</b>\n"
+        f"  📢 تسک‌های تاییدشده: <b>{mgram_tasks_count}</b>\n"
+        f"  👥 دعوت‌ها: <b>{total_refs}</b> نفر\n"
+        f"  💸 مجموع برداشت: <b>{total_withdrawn:.4f} TON</b>"
     )
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
-# -------------------- بخش پشتیبانی و راهنما --------------------
+# -------------------- پشتیبانی و راهنما --------------------
 def show_support_section(chat_id, uid):
     user_states[uid] = {"flow": "support"}
     bot.send_message(
         chat_id,
         f"📞 <b>ارتباط با پشتیبانی</b>\n\n"
-        f"لطفاً پیام خود را بنویسید تا برای مدیریت ارسال شود.\n"
-        f"👤 <b>مدیریت:</b> @{OWNER_USERNAME}\n\n"
+        f"{DIV}\n"
+        f"لطفاً پیام خود را بنویسید تا برای مدیریت ارسال شود.\n\n"
+        f"👤 <b>مدیریت:</b> @{OWNER_USERNAME}\n"
         f"⚠️ پیام شما به صورت ناشناس برای مدیریت ارسال می‌شود.",
         parse_mode="HTML",
         reply_markup=support_cancel_keyboard()
@@ -749,29 +845,34 @@ def show_guide_section(chat_id, uid):
     channels_str = "، ".join(channels) if channels else "هیچ کانالی تنظیم نشده"
     text = (
         f"📖 <b>راهنمای کامل ربات</b>\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"{DIV}\n\n"
         f"📅 <b>۱. چک‌این روزانه</b>\n"
-        f"• روزانه <b>+{POINTS_CHECKIN} امتیاز</b>\n"
-        f"• روز هفتم استریک: <b>+{POINTS_CHECKIN_DAY7} امتیاز</b>\n\n"
+        f"  • روزانه <b>+{POINTS_CHECKIN} امتیاز</b>\n"
+        f"  • روز هفتم استریک: <b>+{POINTS_CHECKIN_DAY7} امتیاز</b>\n\n"
         f"🧠 <b>۲. کوییز روزانه</b>\n"
-        f"• پاسخ درست: <b>+{POINTS_QUIZ} امتیاز</b>\n\n"
+        f"  • پاسخ درست: <b>+{POINTS_QUIZ} امتیاز</b>\n\n"
         f"🎰 <b>۳. چرخ شانس</b>\n"
-        f"• روزانه یک بار، جایزه <b>{min(SPIN_REWARDS)} تا {max(SPIN_REWARDS)} امتیاز</b>\n\n"
-        f"📢 <b>۴. تسک‌های درآمدی MGRAM</b>\n"
-        f"• هر تسک تاییدشده: <b>+{POINTS_MGRAM_TASK} امتیاز</b>\n"
-        f"• سقف روزانه: <b>{MGRAM_DAILY_TASK_LIMIT}</b> تسک (<b>{MGRAM_DAILY_TASK_LIMIT * POINTS_MGRAM_TASK} امتیاز</b>)\n\n"
-        f"👥 <b>۵. دعوت دوستان</b>\n"
-        f"• هر عضو جدید: <b>+{POINTS_PER_REFERRAL} امتیاز</b>\n"
-        f"• سقف روزانه: <b>{DAILY_REFERRAL_LIMIT}</b> نفر\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"  • روزانه یک بار، جایزه <b>{min(SPIN_REWARDS)} تا {max(SPIN_REWARDS)} امتیاز</b>\n\n"
+        f"⚽ <b>۴. شرط‌بندی فوتبال</b>\n"
+        f"  • مبلغ شرط: <b>{'، '.join(str(a) for a in BET_AMOUNTS)} امتیاز</b>\n"
+        f"  • پیش‌بینی: گل می‌شود / گل نمی‌شود\n"
+        f"  • برد: ضربدر <b>{BET_WIN_MULTIPLIER}</b> (منهای <b>{BET_FEE_PERCENT}٪</b> کارمزد)\n"
+        f"  • باخت: از دست رفتن کل مبلغ شرط\n"
+        f"  • سقف روزانه: <b>{DAILY_BET_LIMIT}</b> شرط\n\n"
+        f"📢 <b>۵. تسک‌های درآمدی MGRAM</b>\n"
+        f"  • هر تسک تاییدشده: <b>+{POINTS_MGRAM_TASK} امتیاز</b>\n"
+        f"  • سقف روزانه: <b>{MGRAM_DAILY_TASK_LIMIT}</b> تسک\n\n"
+        f"👥 <b>۶. دعوت دوستان</b>\n"
+        f"  • هر عضو جدید: <b>+{POINTS_PER_REFERRAL} امتیاز</b>\n"
+        f"  • سقف روزانه: <b>{DAILY_REFERRAL_LIMIT}</b> نفر\n\n"
+        f"{DIV}\n\n"
         f"💎 <b>قوانین برداشت:</b>\n"
-        f"• <b>{POINTS_PER_TON} امتیاز = 1 TON</b>\n"
-        f"• حداقل برداشت: <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b> ({MIN_WITHDRAWAL_TON} TON)\n"
-        f"• درخواست در کانال <b>@{WITHDRAWAL_CHANNEL.lstrip('@')}</b> اعلام می‌شود\n"
-        f"• پس از تایید مدیریت، تون واریز می‌شود\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"  • <b>{POINTS_PER_TON} امتیاز = 1 TON</b>\n"
+        f"  • حداقل برداشت: <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b> ({MIN_WITHDRAWAL_TON} TON)\n"
+        f"  • پس از تایید مدیریت، تون واریز می‌شود\n\n"
+        f"{DIV}\n\n"
         f"📞 <b>پشتیبانی:</b> @{OWNER_USERNAME}\n"
-        f"⚠️ <b>کانال‌های اجباری:</b> {esc(channels_str)}\n"
+        f"📢 <b>کانال‌های اجباری:</b> {esc(channels_str)}"
     )
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
@@ -806,6 +907,7 @@ def build_withdrawal_channel_text(request, status="pending"):
     user_link = f"<a href='tg://user?id={request['user_id']}'>{esc(request.get('first_name', 'کاربر'))}</a>"
     return (
         f"💸 <b>درخواست برداشت تون</b>\n\n"
+        f"{DIV}\n"
         f"👤 کاربر: {user_link}\n"
         f"🆔 آیدی: <code>{request['user_id']}</code>\n"
         f"💰 مقدار: <b>{request['amount']} TON</b>\n"
@@ -861,6 +963,7 @@ def show_pending_withdrawals(chat_id):
         username_str = f"@{esc(req['username'])}" if req.get("username") else "ندارد"
         text = (
             f"💸 <b>درخواست برداشت</b>\n\n"
+            f"{DIV}\n"
             f"👤 کاربر: {user_link}\n"
             f"🆔 آیدی: <code>{req['user_id']}</code>\n"
             f"🔗 یوزرنیم: {username_str}\n"
@@ -892,6 +995,8 @@ def show_admin_stats(chat_id):
     today_spins = spins_col.count_documents({"date": today})
     today_quizzes = quizzes_col.count_documents({"date": today})
     today_mgram = mgram_logs_col.count_documents({"date": today})
+    today_bets = football_bets_col.count_documents({"date": today})
+    today_bet_fees = sum(b.get("fee", 0) for b in football_bets_col.find({"date": today}))
 
     bot_state = "🟢 روشن" if is_bot_enabled() else "🔴 خاموش"
     channels = get_required_channels()
@@ -900,40 +1005,43 @@ def show_admin_stats(chat_id):
 
     text = (
         f"📊 <b>آمار کاربران ربات</b>\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"{DIV}\n\n"
         f"🤖 <b>وضعیت ربات:</b> {bot_state}\n"
         f"📢 <b>کانال‌های اجباری:</b> {esc(channels_str)}\n"
         f"👑 <b>تعداد ادمین‌ها:</b> {len(admins) + 1}\n\n"
+        f"{DIV}\n\n"
         f"👥 <b>کاربران:</b>\n"
-        f"• کل کاربران: <b>{total_users}</b>\n"
-        f"• کاربران ۲۴ ساعت اخیر: <b>{today_users}</b>\n\n"
+        f"  • کل کاربران: <b>{total_users}</b>\n"
+        f"  • کاربران ۲۴ ساعت اخیر: <b>{today_users}</b>\n\n"
         f"📅 <b>فعالیت امروز:</b>\n"
-        f"• چک‌این: <b>{today_checkins}</b>\n"
-        f"• چرخش شانس: <b>{today_spins}</b>\n"
-        f"• کوییز: <b>{today_quizzes}</b>\n"
-        f"• تسک MGRAM: <b>{today_mgram}</b>\n"
-        f"• دعوت: <b>{today_referrals}</b>\n\n"
+        f"  • چک‌این: <b>{today_checkins}</b>\n"
+        f"  • چرخش شانس: <b>{today_spins}</b>\n"
+        f"  • کوییز: <b>{today_quizzes}</b>\n"
+        f"  • تسک MGRAM: <b>{today_mgram}</b>\n"
+        f"  • شرط‌بندی فوتبال: <b>{today_bets}</b> (کارمزد: {today_bet_fees})\n"
+        f"  • دعوت: <b>{today_referrals}</b>\n\n"
+        f"{DIV}\n\n"
         f"💰 <b>امتیازات:</b>\n"
-        f"• کل در گردش: <b>{total_points}</b>\n"
-        f"• معادل تون: <b>{total_points / POINTS_PER_TON:.4f} TON</b>\n\n"
+        f"  • کل در گردش: <b>{total_points}</b>\n"
+        f"  • معادل تون: <b>{total_points / POINTS_PER_TON:.4f} TON</b>\n\n"
         f"💸 <b>درخواست‌های برداشت:</b>\n"
-        f"• در انتظار: <b>{pending}</b>\n"
-        f"• تایید شده: <b>{approved}</b>\n"
-        f"• لغو شده: <b>{rejected}</b>\n"
-        f"• مجموع پرداختی: <b>{total_paid:.4f} TON</b>"
+        f"  • در انتظار: <b>{pending}</b>\n"
+        f"  • تایید شده: <b>{approved}</b>\n"
+        f"  • لغو شده: <b>{rejected}</b>\n"
+        f"  • مجموع پرداختی: <b>{total_paid:.4f} TON</b>"
     )
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(chat_id))
 
 
 def show_channels_management(chat_id):
     channels = get_required_channels()
-    text = "📢 <b>مدیریت کانال‌های جوین اجباری</b>\n\n"
+    text = f"📢 <b>مدیریت کانال‌های جوین اجباری</b>\n\n{DIV}\n\n"
     if not channels:
         text += "هیچ کانالی تنظیم نشده است.\n"
     else:
         text += "📋 <b>کانال‌های فعلی:</b>\n"
         for i, ch in enumerate(channels, 1):
-            text += f"{i}. {esc(ch)}\n"
+            text += f"  {i}. {esc(ch)}\n"
     text += "\n💡 برای افزودن یا حذف کانال، از دکمه‌های زیر استفاده کنید."
     kb = types.InlineKeyboardMarkup(row_width=1)
     kb.add(ui_button("➕ افزودن کانال جدید", "admin_add_channel", "success"))
@@ -947,7 +1055,7 @@ def show_admins_management(chat_id):
     admins = get_admins()
     text = (
         f"👤 <b>مدیریت ادمین‌ها</b>\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"{DIV}\n\n"
         f"👑 <b>مالک اصلی:</b>\n"
         f"<a href='tg://user?id={OWNER_USER_ID}'>@{OWNER_USERNAME}</a> "
         f"(<code>{OWNER_USER_ID}</code>)\n\n"
@@ -957,15 +1065,15 @@ def show_admins_management(chat_id):
         for adm in admins:
             uid = adm.get("user_id", "")
             name = adm.get("first_name", "نامشخص")
-            text += f"• <a href='tg://user?id={uid}'>{esc(name)}</a> (<code>{uid}</code>)\n"
+            text += f"  • <a href='tg://user?id={uid}'>{esc(name)}</a> (<code>{uid}</code>)\n"
     else:
         text += "هیچ ادمین اضافه‌شده‌ای وجود ندارد.\n"
     text += (
-        f"\n━━━━━━━━━━━━━━━━━━\n\n"
+        f"\n{DIV}\n\n"
         f"💡 <b>راهنما:</b>\n"
-        f"• ادمین‌ها به پنل مدیریت دسترسی دارند\n"
-        f"• فقط مالک اصلی می‌تواند ادمین اضافه/حذف کند\n"
-        f"• بعد از افزودن، ادمین باید یک‌بار /start کند"
+        f"  • ادمین‌ها به پنل مدیریت دسترسی دارند\n"
+        f"  • فقط مالک اصلی می‌تواند ادمین اضافه/حذف کند\n"
+        f"  • بعد از افزودن، ادمین باید یک‌بار /start کند"
     )
     kb = types.InlineKeyboardMarkup(row_width=1)
     kb.add(ui_button("➕ افزودن ادمین", "owner_add_admin", "success"))
@@ -982,12 +1090,13 @@ def show_broadcast_prompt(chat_id):
     user_states[OWNER_USER_ID] = {"flow": "broadcast"}
     bot.send_message(
         chat_id,
-        "📢 <b>پیام همگانی</b>\n\n"
-        "لطفاً پیام خود را ارسال کنید.\n\n"
-        "📎 انواع پیام مجاز: متن، عکس، ویدیو، فایل، ویس، استیکر و...\n\n"
-        "⚠️ پیام برای <b>همه کاربران ربات</b> ارسال می‌شود.\n"
-        "⏳ ممکن است چند دقیقه طول بکشد.\n\n"
-        "🛑 برای لغو: /cancel یا دکمه «❌ لغو»",
+        f"📢 <b>پیام همگانی</b>\n\n"
+        f"{DIV}\n"
+        f"لطفاً پیام خود را ارسال کنید.\n\n"
+        f"📎 انواع پیام مجاز: متن، عکس، ویدیو، فایل، ویس، استیکر و...\n\n"
+        f"⚠️ پیام برای <b>همه کاربران ربات</b> ارسال می‌شود.\n"
+        f"⏳ ممکن است چند دقیقه طول بکشد.\n\n"
+        f"🛑 برای لغو: /cancel یا دکمه «لغو»",
         parse_mode="HTML",
         reply_markup=withdraw_cancel_keyboard()
     )
@@ -1018,15 +1127,16 @@ def do_broadcast(message):
 
     report = (
         f"✅ <b>ارسال همگانی پایان یافت</b>\n\n"
+        f"{DIV}\n\n"
         f"📊 <b>آمار:</b>\n"
-        f"• کل کاربران: <b>{total}</b>\n"
-        f"• موفق: <b>{success}</b>\n"
-        f"• ناموفق: <b>{failed}</b>"
+        f"  • کل کاربران: <b>{total}</b>\n"
+        f"  • موفق: <b>{success}</b>\n"
+        f"  • ناموفق: <b>{failed}</b>"
     )
     bot.send_message(message.chat.id, report, parse_mode="HTML", reply_markup=main_menu_keyboard(OWNER_USER_ID))
 
 
-# -------------------- هندلر /start --------------------
+# -------------------- /start --------------------
 @bot.message_handler(commands=["start"])
 def start_handler(message):
     uid = message.from_user.id
@@ -1055,14 +1165,16 @@ def start_handler(message):
     welcome = (
         f"🎉 <b>سلام {esc(message.from_user.first_name)} عزیز!</b>\n\n"
         f"به <b>ربات درآمد روزانه TON</b> خوش آمدید! 🚀\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"💡 <b>چطور روزانه تا ۵۰ امتیاز بگیرم؟</b>\n\n"
-        f"📅 چک‌این روزانه: <b>+{POINTS_CHECKIN}</b>\n"
-        f"🧠 کوییز روزانه: <b>+{POINTS_QUIZ}</b>\n"
-        f"🎰 چرخ شانس: <b>+{min(SPIN_REWARDS)} تا {max(SPIN_REWARDS)}</b>\n"
-        f"📢 تسک‌های درآمدی: تا <b>+{MGRAM_DAILY_TASK_LIMIT * POINTS_MGRAM_TASK}</b>\n"
-        f"👥 دعوت دوستان: <b>+{POINTS_PER_REFERRAL}</b> به ازای هر نفر\n\n"
-        f"💎 <b>{MIN_WITHDRAWAL_POINTS} امتیاز = {MIN_WITHDRAWAL_TON} TON</b>\n"
+        f"{DIV}\n\n"
+        f"💡 <b>چطور روزانه امتیاز بگیرم؟</b>\n\n"
+        f"  📅 چک‌این روزانه: <b>+{POINTS_CHECKIN}</b>\n"
+        f"  🧠 کوییز روزانه: <b>+{POINTS_QUIZ}</b>\n"
+        f"  🎰 چرخ شانس: <b>+{min(SPIN_REWARDS)} تا {max(SPIN_REWARDS)}</b>\n"
+        f"  ⚽ شرط‌بندی فوتبال: <b>تا ۳ بار در روز</b>\n"
+        f"  📢 تسک‌های درآمدی: تا <b>+{MGRAM_DAILY_TASK_LIMIT * POINTS_MGRAM_TASK}</b>\n"
+        f"  👥 دعوت دوستان: <b>+{POINTS_PER_REFERRAL}</b> به ازای هر نفر\n\n"
+        f"{DIV}\n\n"
+        f"💎 <b>{MIN_WITHDRAWAL_POINTS} امتیاز = {MIN_WITHDRAWAL_TON} TON</b>\n\n"
         f"👇 <b>از منوی زیر شروع کنید:</b>"
     )
     bot.send_message(
@@ -1088,14 +1200,13 @@ def menu_handler(message):
     show_main_menu(message.chat.id, uid)
 
 
-# -------------------- هندلر پیام‌های متنی --------------------
+# -------------------- پیام‌های متنی --------------------
 @bot.message_handler(func=lambda m: True, content_types=["text"])
 def message_handler(message):
     uid = message.from_user.id
     text = (message.text or "").strip()
     save_user(message.from_user)
 
-    # اگه مالک در حال ارسال پیام همگانی هست
     if user_states.get(uid, {}).get("flow") == "broadcast":
         if text in ("❌ لغو", "/cancel"):
             user_states.pop(uid, None)
@@ -1104,7 +1215,6 @@ def message_handler(message):
         do_broadcast(message)
         return
 
-    # اگه ادمین در حال پاسخ به پیام پشتیبانی هست
     if uid in admin_reply_state and is_admin(uid):
         target_uid = admin_reply_state[uid]
         try:
@@ -1131,6 +1241,12 @@ def message_handler(message):
     state = user_states.get(uid)
     if state:
         if text in ("❌ لغو", "/cancel"):
+            if state.get("flow") == "withdraw":
+                refund = state.get("points_deducted", MIN_WITHDRAWAL_POINTS)
+                add_points(uid, refund)
+                user_states.pop(uid, None)
+                show_main_menu(message.chat.id, uid, f"🛑 عملیات لغو شد و {refund} امتیاز به حساب شما برگشت.")
+                return
             user_states.pop(uid, None)
             show_main_menu(message.chat.id, uid, "🛑 عملیات لغو شد.")
             return
@@ -1154,6 +1270,8 @@ def message_handler(message):
         show_lucky_spin(message.chat.id, uid)
     elif text == "🧠 کوییز روزانه":
         show_daily_quiz(message.chat.id, uid)
+    elif text == "⚽ شرط‌بندی فوتبال":
+        show_football_betting(message.chat.id, uid)
     elif text == "📢 تسک‌های درآمدی":
         show_mgram_tasks_section(message.chat.id, uid)
     elif text == "💎 امتیاز و برداشت":
@@ -1201,7 +1319,7 @@ def message_handler(message):
         bot.reply_to(message, "از دکمه‌های منو استفاده کنید.", reply_markup=main_menu_keyboard(uid))
 
 
-# -------------------- هندلر ورودی افزودن ادمین --------------------
+# -------------------- افزودن ادمین --------------------
 def handle_add_admin_input(message, state):
     uid = message.from_user.id
     if not is_owner(uid):
@@ -1255,7 +1373,7 @@ def handle_add_admin_input(message, state):
         bot.reply_to(message, f"❌ {esc(msg)}", reply_markup=main_menu_keyboard(uid))
 
 
-# -------------------- هندلر ورودی برداشت --------------------
+# -------------------- برداشت --------------------
 def handle_withdraw_input(message, state):
     uid = message.from_user.id
     text = (message.text or "").strip()
@@ -1296,6 +1414,7 @@ def handle_withdraw_input(message, state):
         bot.reply_to(
             message,
             f"✅ <b>درخواست شما ثبت شد!</b>\n\n"
+            f"{DIV}\n"
             f"💰 مقدار: <b>{amount} TON</b>\n"
             f"📍 ولت: <code>{esc(wallet)}</code>\n\n"
             f"⏳ در انتظار تایید مدیریت...",
@@ -1305,7 +1424,7 @@ def handle_withdraw_input(message, state):
         return
 
 
-# -------------------- هندلر ورودی پشتیبانی --------------------
+# -------------------- پشتیبانی --------------------
 def handle_support_input(message, state):
     uid = message.from_user.id
     text = (message.text or "").strip()
@@ -1335,6 +1454,7 @@ def handle_support_input(message, state):
         bot.send_message(
             OWNER_USER_ID,
             f"📞 <b>پیام جدید پشتیبانی</b>\n\n"
+            f"{DIV}\n"
             f"👤 نام: {esc(message.from_user.first_name)}\n"
             f"🆔 آیدی: <code>{uid}</code>\n"
             f"🔗 یوزرنیم: {username_str}\n\n"
@@ -1353,7 +1473,7 @@ def handle_support_input(message, state):
     )
 
 
-# -------------------- هندلر ورودی افزودن کانال --------------------
+# -------------------- افزودن کانال --------------------
 def handle_add_channel_input(message, state):
     uid = message.from_user.id
     if not is_admin(uid):
@@ -1381,7 +1501,7 @@ def handle_add_channel_input(message, state):
         bot.reply_to(
             message,
             f"❌ <b>خطا در دسترسی به کانال {esc(channel)}</b>\n\n"
-            f"• آیدی اشتباه است\n• ربات ادمین نیست\n• کانال وجود ندارد",
+            f"  • آیدی اشتباه است\n  • ربات ادمین نیست\n  • کانال وجود ندارد",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
         )
@@ -1410,7 +1530,198 @@ def callback_handler(call):
     uid = call.from_user.id
     data = call.data or ""
 
-    # ---------- بررسی تسک‌های MGRAM ----------
+    if not is_bot_enabled() and not is_admin(uid):
+        bot.answer_callback_query(call.id, "ربات موقتاً خاموش است.", show_alert=True)
+        return
+
+    # ---------- شرط‌بندی: انتخاب مبلغ ----------
+    if data.startswith("bet_amount:"):
+        try:
+            amt = int(data.split(":", 1)[1])
+        except ValueError:
+            bot.answer_callback_query(call.id, "❌ درخواست نامعتبر.", show_alert=True)
+            return
+        if amt not in BET_AMOUNTS:
+            bot.answer_callback_query(call.id, "❌ مبلغ نامعتبر.", show_alert=True)
+            return
+
+        today = get_today_str()
+        today_bets = football_bets_col.count_documents({"user_id": str(uid), "date": today})
+        if today_bets >= DAILY_BET_LIMIT:
+            bot.answer_callback_query(call.id, "❌ سهمیه امروز شما تکمیل شده!", show_alert=True)
+            return
+
+        user = get_user(uid)
+        if not user or user.get("points", 0) < amt:
+            bot.answer_callback_query(call.id, "❌ امتیاز کافی ندارید!", show_alert=True)
+            return
+
+        bot.answer_callback_query(call.id)
+        kb = types.InlineKeyboardMarkup(row_width=2)
+        kb.add(
+            ui_button("گل می‌شود", f"bet_go:{amt}:goal", "success"),
+            ui_button("گل نمی‌شود", f"bet_go:{amt}:no_goal", "danger"),
+        )
+        try:
+            bot.edit_message_text(
+                f"⚽ <b>شرط‌بندی فوتبال</b>\n\n"
+                f"{DIV}\n"
+                f"💰 مبلغ شرط: <b>{amt} امتیاز</b>\n\n"
+                f"🎯 <b>پیش‌بینی خود را انتخاب کنید:</b>\n"
+                f"  🟢 گل می‌شود\n"
+                f"  🔴 گل نمی‌شود\n\n"
+                f"🏆 در صورت برد: <b>{amt * BET_WIN_MULTIPLIER} امتیاز</b>\n"
+                f"✂️ کارمزد: {BET_FEE_PERCENT}٪ از مبلغ برد\n"
+                f"💸 در صورت باخت: از دست رفتن <b>{amt} امتیاز</b>",
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                parse_mode="HTML",
+                reply_markup=kb
+            )
+        except Exception:
+            bot.send_message(call.message.chat.id, "خطا در ویرایش پیام.", reply_markup=kb)
+        return
+
+    if data.startswith("bet_insufficient:"):
+        bot.answer_callback_query(call.id, "❌ امتیاز کافی برای این مبلغ ندارید!", show_alert=True)
+        return
+
+    # ---------- شرط‌بندی: ثبت نهایی ----------
+    if data.startswith("bet_go:"):
+        parts = data.split(":")
+        if len(parts) != 3:
+            bot.answer_callback_query(call.id, "❌ درخواست نامعتبر.", show_alert=True)
+            return
+        try:
+            amt = int(parts[1])
+        except ValueError:
+            bot.answer_callback_query(call.id, "❌ مبلغ نامعتبر.", show_alert=True)
+            return
+        choice = parts[2]
+        if amt not in BET_AMOUNTS or choice not in ("goal", "no_goal"):
+            bot.answer_callback_query(call.id, "❌ درخواست نامعتبر.", show_alert=True)
+            return
+
+        today = get_today_str()
+        today_bets = football_bets_col.count_documents({"user_id": str(uid), "date": today})
+        if today_bets >= DAILY_BET_LIMIT:
+            bot.answer_callback_query(call.id, "❌ سهمیه امروز شما تکمیل شده!", show_alert=True)
+            return
+
+        # کسر امتیاز کاربر (تا مشخص شدن نتیجه، امتیاز معلق می‌ماند)
+        if not deduct_points(uid, amt):
+            bot.answer_callback_query(call.id, "❌ امتیاز کافی ندارید!", show_alert=True)
+            return
+
+        # تعیین نتیجه (۵۰/۵۰)
+        result = random.choice(["goal", "no_goal"])
+        won = (choice == result)
+
+        total_win = 0
+        fee = 0
+        payout = 0
+
+        choice_label = "⚽ گل می‌شود" if choice == "goal" else "🚫 گل نمی‌شود"
+        result_label = "⚽ گل شد" if result == "goal" else "🚫 گل نشد"
+        user_name = call.from_user.first_name or "کاربر"
+
+        if won:
+            # کاربر برد → مبلغ 2x منهای 5% به کاربر، 5% به مدیریت
+            total_win = amt * BET_WIN_MULTIPLIER
+            fee = int(round(total_win * BET_FEE_PERCENT / 100))
+            payout = total_win - fee
+            add_points(uid, payout)
+            add_points(OWNER_USER_ID, fee)
+        else:
+            # کاربر باخت → کل مبلغ شرط به مدیریت
+            add_points(OWNER_USER_ID, amt)
+
+        # ثبت در دیتابیس
+        football_bets_col.insert_one({
+            "user_id": str(uid),
+            "first_name": user_name,
+            "username": call.from_user.username or "",
+            "amount": amt,
+            "choice": choice,
+            "result": result,
+            "won": won,
+            "total_win": total_win,
+            "fee": fee,
+            "payout": payout,
+            "date": today,
+            "created_at": time.time()
+        })
+
+        try:
+            bot.edit_message_reply_markup(
+                call.message.chat.id,
+                call.message.message_id,
+                reply_markup=None
+            )
+        except Exception:
+            pass
+
+        new_points = get_user(uid).get("points", 0)
+
+        # پیام به کاربر
+        if won:
+            user_text = (
+                f"🎉 <b>تبریک! شما برنده شدید!</b>\n\n"
+                f"{DIV}\n"
+                f"⚽ نتیجه مسابقه: {result_label}\n"
+                f"🎯 انتخاب شما: {choice_label}\n"
+                f"💰 مبلغ شرط: <b>{amt} امتیاز</b>\n"
+                f"🏆 مبلغ برنده شده (×2): <b>{total_win} امتیاز</b>\n"
+                f"✂️ کارمزد ۵٪: <b>{fee} امتیاز</b> (از امتیاز شما کم شد)\n"
+                f"✅ مبلغ واریزی به حساب شما: <b>{payout} امتیاز</b>\n\n"
+                f"📊 امتیاز فعلی شما: <b>{new_points}</b>"
+            )
+            bot.answer_callback_query(call.id, f"✅ برنده شدید! +{payout} امتیاز")
+        else:
+            user_text = (
+                f"❌ <b>متأسفانه باختید!</b>\n\n"
+                f"{DIV}\n"
+                f"⚽ نتیجه مسابقه: {result_label}\n"
+                f"🎯 انتخاب شما: {choice_label}\n"
+                f"💸 <b>{amt} امتیاز</b> از حساب شما کم شد.\n\n"
+                f"📊 امتیاز فعلی شما: <b>{new_points}</b>\n\n"
+                f"🍀 شانس خود را فردا دوباره امتحان کنید!"
+            )
+            bot.answer_callback_query(call.id, "❌ متأسفانه باختید!")
+
+        bot.send_message(call.message.chat.id, user_text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
+
+        # پیام به مدیریت
+        if won and fee > 0:
+            try:
+                bot.send_message(
+                    OWNER_USER_ID,
+                    f"💰 <b>کارمزد شرط‌بندی (۵٪ از برد کاربر)</b>\n\n"
+                    f"{DIV}\n"
+                    f"👤 کاربر برنده: {esc(user_name)} (<code>{uid}</code>)\n"
+                    f"🏆 مبلغ کل برد: <b>{total_win} امتیاز</b>\n"
+                    f"📊 کارمزد ۵٪: <b>{fee} امتیاز</b>\n\n"
+                    f"✅ مقدار امتیاز کارمزد به شما اضافه شد.",
+                    parse_mode="HTML"
+                )
+            except Exception as e:
+                print(f"Error notifying admin fee: {e}")
+        elif not won:
+            try:
+                bot.send_message(
+                    OWNER_USER_ID,
+                    f"💸 <b>امتیاز کسر شده کاربر در شرط‌بندی</b>\n\n"
+                    f"{DIV}\n"
+                    f"👤 کاربر: {esc(user_name)} (<code>{uid}</code>)\n"
+                    f"💰 مبلغ شرط: <b>{amt} امتیاز</b>\n"
+                    f"📊 نتیجه: باخت کاربر\n\n"
+                    f"✅ مقدار امتیاز به حساب شما اضافه شد.",
+                    parse_mode="HTML"
+                )
+            except Exception as e:
+                print(f"Error notifying admin bet loss: {e}")
+        return
+
     if data.startswith("mgram_check:"):
         parts = data.split(":", 2)
         task_ids_str = parts[1] if len(parts) > 1 else ""
@@ -1435,11 +1746,9 @@ def callback_handler(call):
 
         verified_new = 0
         total_awarded = 0
-        # بررسی تک‌تک تسک‌ها
         for tid in task_ids:
             if verified_new >= remaining:
                 break
-            # قبلاً امروز ثبت شده؟
             already = mgram_logs_col.find_one({
                 "user_id": str(uid),
                 "date": today,
@@ -1486,7 +1795,6 @@ def callback_handler(call):
             )
         return
 
-    # ---------- پاسخ کوییز ----------
     if data.startswith("quiz_ans:"):
         parts = data.split(":")
         if len(parts) != 3:
@@ -1521,6 +1829,7 @@ def callback_handler(call):
             users_col.update_one({"user_id": str(uid)}, {"$inc": {"total_quizzes_correct": 1}})
             result_text = (
                 f"✅ <b>پاسخ درست!</b>\n\n"
+                f"{DIV}\n"
                 f"💰 <b>+{POINTS_QUIZ} امتیاز</b> به حساب شما اضافه شد.\n"
                 f"📊 امتیاز کل: <b>{get_user(uid).get('points', 0)}</b>"
             )
@@ -1529,8 +1838,9 @@ def callback_handler(call):
             correct_opt = q["options"][q["correct"]]
             result_text = (
                 f"❌ <b>پاسخ غلط بود!</b>\n\n"
+                f"{DIV}\n"
                 f"✅ پاسخ درست: <b>{esc(correct_opt)}</b>\n\n"
-                f"فردا کوییز جدید در انتظار شماست!"
+                f"📅 فردا کوییز جدید در انتظار شماست!"
             )
             bot.answer_callback_query(call.id, "❌ پاسخ غلط بود.")
 
@@ -1545,7 +1855,6 @@ def callback_handler(call):
             bot.send_message(call.message.chat.id, result_text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
         return
 
-    # ---------- بررسی عضویت ----------
     if data == "check_membership":
         member, failed = is_member(uid)
         if not member:
@@ -1562,7 +1871,6 @@ def callback_handler(call):
         show_main_menu(call.message.chat.id, uid, welcome)
         return
 
-    # ---------- شروع برداشت ----------
     if data == "withdraw_start":
         user = get_user(uid)
         if not user or user.get("points", 0) < MIN_WITHDRAWAL_POINTS:
@@ -1580,16 +1888,16 @@ def callback_handler(call):
         bot.send_message(
             call.message.chat.id,
             f"💎 <b>برداشت تون</b>\n\n"
+            f"{DIV}\n"
             f"✅ <b>{MIN_WITHDRAWAL_POINTS} امتیاز</b> کسر شد.\n\n"
             f"📝 <b>مقدار تون موردنظر را وارد کنید:</b>\n"
-            f"• دقیقاً: <b>{MIN_WITHDRAWAL_TON} TON</b>\n\n"
+            f"  • دقیقاً: <b>{MIN_WITHDRAWAL_TON} TON</b>\n\n"
             f"⚠️ فقط عدد وارد کنید (مثال: <code>0.1</code>)",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
         )
         return
 
-    # ---------- پاسخ به پیام پشتیبانی ----------
     if data.startswith("support_reply_"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
@@ -1608,7 +1916,6 @@ def callback_handler(call):
         )
         return
 
-    # ---------- مدیریت کانال‌ها ----------
     if data == "admin_add_channel":
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
@@ -1617,7 +1924,7 @@ def callback_handler(call):
         bot.answer_callback_query(call.id)
         bot.send_message(
             call.message.chat.id,
-            "📢 <b>افزودن کانال جدید</b>\n\nآیدی کانال را ارسال کنید:\nمثال: <code>@mychannel</code>\n\n⚠️ ربات باید ادمین باشد.\n\nبرای لغو: /cancel",
+            f"📢 <b>افزودن کانال جدید</b>\n\n{DIV}\n\nآیدی کانال را ارسال کنید:\nمثال: <code>@mychannel</code>\n\n⚠️ ربات باید ادمین باشد.\n\nبرای لغو: /cancel",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
         )
@@ -1654,7 +1961,6 @@ def callback_handler(call):
         show_main_menu(call.message.chat.id, uid)
         return
 
-    # ---------- مدیریت ادمین‌ها ----------
     if data == "owner_add_admin":
         if not is_owner(uid):
             bot.answer_callback_query(call.id, "⛔ فقط مالک اصلی.", show_alert=True)
@@ -1663,7 +1969,7 @@ def callback_handler(call):
         bot.answer_callback_query(call.id)
         bot.send_message(
             call.message.chat.id,
-            "👤 <b>افزودن ادمین جدید</b>\n\nآیدی عددی کاربر را ارسال کنید.\nمثال: <code>123456789</code>\n\nبرای لغو: /cancel",
+            f"👤 <b>افزودن ادمین جدید</b>\n\n{DIV}\n\nآیدی عددی کاربر را ارسال کنید.\nمثال: <code>123456789</code>\n\nبرای لغو: /cancel",
             parse_mode="HTML",
             reply_markup=withdraw_cancel_keyboard()
         )
@@ -1706,7 +2012,6 @@ def callback_handler(call):
         show_main_menu(call.message.chat.id, uid)
         return
 
-    # ---------- تایید/رد برداشت ----------
     if data.startswith("wstatus_"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
@@ -1737,7 +2042,11 @@ def callback_handler(call):
             try:
                 bot.send_message(
                     int(request["user_id"]),
-                    f"✅ <b>واریز تون تایید شد!</b>\n\n💰 مقدار: <b>{request['amount']} TON</b>\n📍 ولت: <code>{esc(request['wallet'])}</code>\n\n🎉 تون به ولت شما واریز شد.",
+                    f"✅ <b>واریز تون تایید شد!</b>\n\n"
+                    f"{DIV}\n"
+                    f"💰 مقدار: <b>{request['amount']} TON</b>\n"
+                    f"📍 ولت: <code>{esc(request['wallet'])}</code>\n\n"
+                    f"🎉 تون به ولت شما واریز شد.",
                     parse_mode="HTML"
                 )
             except Exception:
@@ -1760,7 +2069,11 @@ def callback_handler(call):
             try:
                 bot.send_message(
                     int(request["user_id"]),
-                    f"❌ <b>درخواست برداشت شما لغو شد.</b>\n\n💰 مقدار: <b>{request['amount']} TON</b>\n🔄 <b>{points_to_refund} امتیاز</b> به حساب شما برگشت.\n\nبرای پیگیری: @{OWNER_USERNAME}",
+                    f"❌ <b>درخواست برداشت شما لغو شد.</b>\n\n"
+                    f"{DIV}\n"
+                    f"💰 مقدار: <b>{request['amount']} TON</b>\n"
+                    f"🔄 <b>{points_to_refund} امتیاز</b> به حساب شما برگشت.\n\n"
+                    f"برای پیگیری: @{OWNER_USERNAME}",
                     parse_mode="HTML"
                 )
             except Exception:
@@ -1775,7 +2088,7 @@ def callback_handler(call):
     bot.answer_callback_query(call.id)
 
 
-# -------------------- هندلر فایل‌های غیرمتنی (پیام همگانی) --------------------
+# -------------------- فایل‌های غیرمتنی (پیام همگانی) --------------------
 @bot.message_handler(
     content_types=['photo', 'video', 'document', 'audio', 'voice', 'sticker', 'animation', 'video_note'],
     func=lambda m: user_states.get(m.from_user.id, {}).get("flow") == "broadcast"
