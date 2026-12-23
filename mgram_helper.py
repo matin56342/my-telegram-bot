@@ -126,5 +126,5 @@ def build_tasks_keyboard(tasks, action_code=""):
     if len(cb.encode("utf-8")) > 64:
         cb = f"mgram_check:{','.join(task_ids[:5])}:{action_code}"
 
-    kb.add(types.InlineKeyboardButton("✅ بررسی عضویت", callback_data=cb))
+    kb.add(types.InlineKeyboardButton("✅ بررسی تسک‌ها", callback_data=cb))
     return kb
