@@ -9,6 +9,13 @@ from pymongo import MongoClient
 from bson.objectid import ObjectId
 from keep_alive import keep_alive
 
+from mgram_helper import (
+    get_sponsor_tasks,
+    check_sponsor_tasks,
+    build_tasks_keyboard,
+    mgram_client,
+)
+
 # -------------------- تنظیمات --------------------
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 MONGO_URI = os.environ.get("MONGO_URI")
@@ -32,6 +39,15 @@ MIN_WITHDRAWAL_TON = 0.1
 MAX_WITHDRAWAL_TON = 0.1
 MIN_WITHDRAWAL_POINTS = 10
 DAILY_REFERRAL_LIMIT = 20
+
+# نگاشت دکمه‌های منو به کدهای کوتاه برای گیت MGRAM
+MGRAM_GATED_ACTIONS = {
+    "👥 زیرمجموعه‌گیری": "ref",
+    "💎 تون رایگان": "free_ton",
+    "👤 حساب کاربری": "account",
+    "📞 پشتیبانی": "support",
+    "📖 راهنما": "guide",
+}
 
 # -------------------- اتصال به دیتابیس --------------------
 client = MongoClient(
@@ -854,6 +870,20 @@ def message_handler(message):
             handle_add_admin_input(message, state)
             return
 
+    # ================= گیت MGRAM =================
+    if mgram_client and text in MGRAM_GATED_ACTIONS and not is_admin(uid):
+        tasks = get_sponsor_tasks(uid)
+        if tasks:
+            action_code = MGRAM_GATED_ACTIONS.get(text, "")
+            bot.send_message(
+                message.chat.id,
+                "📢 <b>برای ادامه، لطفاً در حامیان ما عضو شوید:</b>",
+                parse_mode="HTML",
+                reply_markup=build_tasks_keyboard(tasks, action_code),
+            )
+            return
+    # ================= پایان گیت MGRAM =================
+
     # دکمه‌های منوی اصلی
     if text == "👥 زیرمجموعه‌گیری":
         show_referral_section(message.chat.id, uid)
@@ -1076,7 +1106,7 @@ def handle_add_channel_input(message, state):
                 reply_markup=withdraw_cancel_keyboard()
             )
             return
-    except Exception as e:
+    except Exception:
         bot.reply_to(
             message,
             f"❌ <b>خطا در دسترسی به کانال {esc(channel)}</b>\n\n"
@@ -1111,6 +1141,48 @@ def handle_add_channel_input(message, state):
 def callback_handler(call):
     uid = call.from_user.id
     data = call.data or ""
+
+    # ---------- بررسی تسک MGRAM ----------
+    if data.startswith("mgram_check:"):
+        parts = data.split(":", 2)
+        task_ids_str = parts[1] if len(parts) > 1 else ""
+        action_code = parts[2] if len(parts) > 2 else ""
+
+        task_ids = [int(x) for x in task_ids_str.split(",") if x.strip().isdigit()]
+        if not task_ids:
+            bot.answer_callback_query(call.id, "❌ خطا در شناسه تسک.", show_alert=True)
+            return
+
+        if check_sponsor_tasks(uid, task_ids):
+            bot.answer_callback_query(call.id, "✅ عضویت تأیید شد!")
+            try:
+                bot.edit_message_reply_markup(
+                    call.message.chat.id,
+                    call.message.message_id,
+                    reply_markup=None,
+                )
+            except Exception:
+                pass
+
+            if action_code == "ref":
+                show_referral_section(call.message.chat.id, uid)
+            elif action_code == "free_ton":
+                show_free_ton_section(call.message.chat.id, uid)
+            elif action_code == "account":
+                show_account_section(call.message.chat.id, uid, call.from_user)
+            elif action_code == "support":
+                show_support_section(call.message.chat.id, uid)
+            elif action_code == "guide":
+                show_guide_section(call.message.chat.id, uid)
+            else:
+                show_main_menu(call.message.chat.id, uid, "✅ <b>می‌توانید از منو استفاده کنید.</b>")
+        else:
+            bot.answer_callback_query(
+                call.id,
+                "❌ هنوز عضویت شما تأیید نشده است. لطفاً ابتدا در کانال‌ها عضو شوید.",
+                show_alert=True,
+            )
+        return
 
     # ---------- بررسی عضویت ----------
     if data == "check_membership":
@@ -1204,7 +1276,7 @@ def callback_handler(call):
         if channel_to_delete in channels:
             channels.remove(channel_to_delete)
             set_required_channels(channels)
-            bot.answer_callback_query(call.id, f"✅ کانال حذف شد.")
+            bot.answer_callback_query(call.id, "✅ کانال حذف شد.")
             try:
                 bot.delete_message(call.message.chat.id, call.message.message_id)
             except Exception:
