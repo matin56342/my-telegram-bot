@@ -168,25 +168,19 @@ def get_bot_username():
     return BOT_USERNAME
 
 
-# 🎨 دکمه‌های رنگی مدرن
+# 🎨 دکمه‌های رنگی — بدون style (سازگار با همه نسخه‌ها)
 def ui_button(text, cb_data, color="primary"):
     emoji_map = {"success": "🟢", "danger": "🔴", "warning": "🟡", "primary": "🔵"}
     prefix = emoji_map.get(color, "")
     styled = f"{prefix} {text}" if prefix else text
-    try:
-        return types.InlineKeyboardButton(styled, callback_data=cb_data, style=color)
-    except Exception:
-        return types.InlineKeyboardButton(styled, callback_data=cb_data)
+    return types.InlineKeyboardButton(styled, callback_data=cb_data)
 
 
 def url_button(text, url, color="primary"):
     emoji_map = {"success": "🟢", "danger": "🔴", "warning": "🟡", "primary": "🔵"}
     prefix = emoji_map.get(color, "")
     styled = f"{prefix} {text}" if prefix else text
-    try:
-        return types.InlineKeyboardButton(styled, url=url, style=color)
-    except Exception:
-        return types.InlineKeyboardButton(styled, url=url)
+    return types.InlineKeyboardButton(styled, url=url)
 
 
 def get_today_str():
@@ -1080,7 +1074,7 @@ def show_referral(chat_id, uid):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
-# -------------------- برداشت (قبلاً خزانه) --------------------
+# -------------------- برداشت --------------------
 def show_treasury(chat_id, uid):
     user = get_user(uid)
     if not user:
@@ -1807,7 +1801,7 @@ def handle_settings_card(message, state):
         bot.reply_to(message, f"❌ خطا: {e}", reply_markup=main_menu_keyboard(uid))
 
 
-# -------------------- ✅ هندلر رسید VIP --------------------
+# -------------------- رسید VIP --------------------
 @bot.message_handler(
     content_types=['photo', 'video', 'document'],
     func=lambda m: user_states.get(m.from_user.id, {}).get("flow") == "vip_receipt"
@@ -2036,7 +2030,7 @@ def callback_handler(call):
         )
         return
 
-    # تایید VIP توسط مالک
+    # تایید VIP
     if data.startswith("vip_approve:"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
@@ -2085,7 +2079,7 @@ def callback_handler(call):
             bot.answer_callback_query(call.id, f"❌ خطا: {e}", show_alert=True)
         return
 
-    # رد VIP توسط مالک
+    # رد VIP
     if data.startswith("vip_reject:"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
@@ -2215,7 +2209,7 @@ def callback_handler(call):
         bot.send_message(call.message.chat.id, "👤 نام صاحب کارت جدید را ارسال کن:", reply_markup=cancel_kb())
         return
 
-    # برداشت — تایید/رد توسط مالک
+    # برداشت — تایید/رد
     if data.startswith("wstat_"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔", show_alert=True)
