@@ -10,6 +10,13 @@ from pymongo import MongoClient
 from bson.objectid import ObjectId
 from keep_alive import keep_alive
 
+from mgram_helper import (
+    get_sponsor_tasks,
+    check_sponsor_tasks,
+    build_tasks_keyboard,
+    mgram_client,
+)
+
 # -------------------- تنظیمات --------------------
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 MONGO_URI = os.environ.get("MONGO_URI")
@@ -33,6 +40,10 @@ MAX_WITHDRAWAL_TON = 0.1
 
 MINING_SESSION_HOURS = 4
 BASE_SESSIONS_PER_DAY = 6
+
+# ⚡ تسک‌های MGRAM
+POINTS_MGRAM_TASK = 10
+MGRAM_DAILY_TASK_LIMIT = 10
 
 MINER_LEVELS = [
     (1, 10, 300),
@@ -117,6 +128,7 @@ settings_col = db["ref_settings"]
 admins_col = db["ref_admins"]
 missions_col = db["missions"]
 vip_requests_col = db["vip_requests"]
+mgram_logs_col = db["mgram_task_logs"]
 
 user_states = {}
 admin_reply_state = {}
@@ -168,7 +180,6 @@ def get_bot_username():
     return BOT_USERNAME
 
 
-# 🎨 دکمه‌های رنگی — بدون style (سازگار با همه نسخه‌ها)
 def ui_button(text, cb_data, color="primary"):
     emoji_map = {"success": "🟢", "danger": "🔴", "warning": "🟡", "primary": "🔵"}
     prefix = emoji_map.get(color, "")
@@ -260,6 +271,7 @@ def main_menu_keyboard(user_id):
         types.KeyboardButton("⛏️ معدن"),
         types.KeyboardButton("📈 ارتقای ماینر"),
         types.KeyboardButton("🏭 تجهیزات"),
+        types.KeyboardButton("📢 تسک‌های درآمدی"),
         types.KeyboardButton("📅 ماموریت‌ها"),
         types.KeyboardButton("🎁 صندوق شانس"),
         types.KeyboardButton("💸 برداشت"),
@@ -365,6 +377,7 @@ def save_user(user, referrer_id=None):
             "daily_bonus_date": "",
             "refs_today": 0,
             "refs_date": "",
+            "total_mgram_tasks": 0,
         })
         return True
     else:
@@ -538,8 +551,60 @@ def show_missions(chat_id, uid):
         text += f"📊 پیشرفت: <b>{done_count}/{len(DAILY_MISSIONS)}</b>\n"
         text += f"🎁 بونوس تکمیل همه: <b>+۲۰۰ امتیاز</b>"
 
-    text += f"\n\n🕐 ریست: هر روز ساعت ۰۰:۰۰ (نیمه‌شب ایران)"
+    text += f"\n\n🕐 ریست: هر روز ساعت ۰۰:۰۰"
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
+
+
+# -------------------- تسک‌های MGRAM --------------------
+def show_mgram_tasks(chat_id, uid):
+    if not mgram_client:
+        bot.send_message(
+            chat_id,
+            f"📢 <b>تسک‌های درآمدی</b>\n\n{DIV}\n\n"
+            f"⚠️ در حال حاضر بخش تسک‌ها غیرفعال است.\n"
+            f"لطفاً کمی بعد دوباره سر بزن.",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
+        return
+
+    tasks = get_sponsor_tasks(uid)
+    if not tasks:
+        bot.send_message(
+            chat_id,
+            f"📢 <b>تسک‌های درآمدی</b>\n\n{DIV}\n\n"
+            f"⏳ در حال حاضر تسک فعالی برای شما وجود ندارد.\n"
+            f"لطفاً کمی بعد دوباره سر بزن.",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
+        return
+
+    today = get_today_str()
+    done_today = mgram_logs_col.count_documents({"user_id": str(uid), "date": today})
+    remaining = max(0, MGRAM_DAILY_TASK_LIMIT - done_today)
+
+    if remaining == 0:
+        bot.send_message(
+            chat_id,
+            f"📢 <b>تسک‌های درآمدی</b>\n\n{DIV}\n\n"
+            f"❌ <b>سهمیه امروز تکمیل شده!</b>\n\n"
+            f"📊 امروز: <b>{done_today}/{MGRAM_DAILY_TASK_LIMIT}</b> تسک\n"
+            f"🕐 ریست: ۰۰:۰۰ نیمه‌شب ایران\n\n"
+            f"فردا دوباره سر بزن!",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(uid)
+        )
+        return
+
+    text = (
+        f"📢 <b>تسک‌های درآمدی</b>\n\n{DIV}\n\n"
+        f"💡 هر تسک تاییدشده = <b>+{POINTS_MGRAM_TASK} امتیاز</b>\n"
+        f"📊 سهمیه امروز: <b>{done_today}/{MGRAM_DAILY_TASK_LIMIT}</b> تسک\n\n"
+        f"👇 روی لینک‌های زیر عضو شوید، سپس دکمه <b>«بررسی تسک‌ها»</b> را بزنید:"
+    )
+    kb = build_tasks_keyboard(tasks)
+    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
 # -------------------- ماینینگ --------------------
@@ -548,13 +613,10 @@ def calculate_rate(user):
     if level < 1 or level > len(MINER_LEVELS):
         level = 1
     base = MINER_LEVELS[level - 1][1]
-
     eq_list = user.get("equipment", [])
     eq_bonus = sum(e[3] for e in EQUIPMENT if e[0] in eq_list)
-
     vip_ok, vip_tier = has_active_vip(user)
     vip_mult = VIP_TIERS[vip_tier]["speed_mult"] if vip_ok else 1.0
-
     return base * (1 + eq_bonus / 100) * vip_mult
 
 
@@ -606,7 +668,7 @@ def show_mining(chat_id, uid):
                 f"💰 امتیاز آماده جمع‌آوری: <b>{pts}</b>\n"
                 f"⚡ نرخ فعلی: <b>{rate:.1f} امتیاز/ساعت</b>\n"
                 f"📊 سطح ماینر: <b>L{user.get('mining_level', 1)}</b>\n\n"
-                f"👇 برای دریافت امتیاز، دکمه زیر را بزنید:"
+                f"👇 برای دریافت امتیاز:"
             )
             kb = types.InlineKeyboardMarkup(row_width=1)
             kb.add(ui_button(f"جمع‌آوری {pts} امتیاز", "mining_collect", "success"))
@@ -633,7 +695,7 @@ def show_mining(chat_id, uid):
         f"⏱️ مدت جلسه: <b>{MINING_SESSION_HOURS} ساعت</b>\n"
         f"💰 درآمد هر جلسه: <b>{est_pts} امتیاز</b>\n\n"
         f"📊 امروز: <b>{sessions_today}/{max_sessions}</b> جلسه استفاده شده\n\n"
-        f"👇 برای شروع ماینینگ:"
+        f"👇 برای شروع:"
     )
     kb = types.InlineKeyboardMarkup(row_width=1)
     kb.add(ui_button("شروع ماینینگ", "mining_start", "success"))
@@ -683,7 +745,6 @@ def collect_mining(uid):
 
     rate = calculate_rate(user)
     pts = int(rate * MINING_SESSION_HOURS)
-
     add_points(uid, pts)
 
     today = get_today_str()
@@ -715,10 +776,7 @@ def collect_mining(uid):
     else:
         inc["collected_today"] = 1
 
-    users_col.update_one(
-        {"user_id": str(uid)},
-        {"$set": update, "$inc": inc}
-    )
+    users_col.update_one({"user_id": str(uid)}, {"$set": update, "$inc": inc})
 
     fresh = get_user(uid)
     if fresh.get("collected_today", 0) >= 3:
@@ -954,7 +1012,6 @@ def open_lucky_box(uid):
 # -------------------- لیدربرد --------------------
 def show_leaderboard(chat_id, uid):
     week_key = get_week_key()
-
     top_all = list(users_col.find({"weekly_key": week_key}).sort("weekly_points", -1).limit(10))
     vip_users = list(users_col.find({
         "weekly_key": week_key,
@@ -1230,6 +1287,7 @@ def show_profile(chat_id, uid, tg_user):
         f"  💰 امتیاز فعلی: <b>{user.get('points', 0)}</b>\n"
         f"  💎 معادل TON: <b>{user.get('points', 0) / POINTS_PER_TON:.4f} TON</b>\n"
         f"  🏭 تجهیزات: <b>{len(user.get('equipment', []))}</b> از {len(EQUIPMENT)}\n"
+        f"  📢 تسک‌های MGRAM: <b>{user.get('total_mgram_tasks', 0)}</b>\n"
         f"  👥 دعوت‌ها: <b>{referrals_col.count_documents({'referrer_id': str(uid)})}</b>"
         f"{ach_text}"
     )
@@ -1253,20 +1311,24 @@ def show_guide(chat_id, uid):
         f"🏭 <b>۳. تجهیزات</b>\n"
         f"  • ۶ نوع تجهیز، بونوس دائمی\n"
         f"  • مجموع بونوس تا <b>+۲۳۰٪</b>\n\n"
-        f"📅 <b>۴. ماموریت‌ها</b>\n"
+        f"📢 <b>۴. تسک‌های درآمدی MGRAM</b>\n"
+        f"  • هر تسک تاییدشده = <b>+{POINTS_MGRAM_TASK} امتیاز</b>\n"
+        f"  • سقف روزانه: <b>{MGRAM_DAILY_TASK_LIMIT}</b> تسک\n"
+        f"  • عضویت در کانال‌های تبلیغاتی\n\n"
+        f"📅 <b>۵. ماموریت‌ها</b>\n"
         f"  • ۶ ماموریت روزانه\n"
         f"  • تکمیل همه: <b>+۲۰۰</b> بونوس\n\n"
-        f"🎁 <b>۵. صندوق شانس</b>\n"
+        f"🎁 <b>۶. صندوق شانس</b>\n"
         f"  • روزانه ۱ بار (با VIP بیشتر)\n"
         f"  • جایزه ۳۰ تا ۸۰۰ امتیاز\n\n"
-        f"🏆 <b>۶. لیدربرد</b>\n"
+        f"🏆 <b>۷. لیدربرد</b>\n"
         f"  • هفتگی، ریست شنبه ۰۰:۰۰\n"
         f"  • دو لیدربرد: عادی و VIP\n\n"
-        f"👥 <b>۷. دعوت</b>\n"
+        f"👥 <b>۸. دعوت</b>\n"
         f"  • هر دعوت: <b>+{POINTS_PER_REFERRAL} امتیاز</b>\n"
         f"  • سقف روزانه: <b>{DAILY_REFERRAL_LIMIT}</b>\n"
         f"  • پاداش سطح ۲: <b>+{POINTS_PER_REFERRAL_L2}</b>\n\n"
-        f"👑 <b>۸. VIP</b>\n"
+        f"👑 <b>۹. VIP</b>\n"
         f"  • ۳ پلن: نقره‌ای، طلایی، الماس\n"
         f"  • سرعت بیشتر، جلسات بیشتر، پاداش روزانه\n\n"
         f"{DIV}\n\n"
@@ -1304,6 +1366,8 @@ def show_admin_stats(chat_id):
     vip_count = users_col.count_documents({"vip_expires": {"$gt": time.time()}})
     pending_vip = vip_requests_col.count_documents({"status": "pending"})
     mining_now = users_col.count_documents({"mining_end": {"$gt": time.time()}})
+    today = get_today_str()
+    today_mgram = mgram_logs_col.count_documents({"date": today})
 
     bot_state = "🟢 روشن" if is_bot_enabled() else "🔴 خاموش"
     channels = get_required_channels()
@@ -1323,6 +1387,7 @@ def show_admin_stats(chat_id):
         f"💎 <b>VIP:</b>\n"
         f"  • فعال: <b>{vip_count}</b>\n"
         f"  • در انتظار: <b>{pending_vip}</b>\n\n"
+        f"📢 <b>تسک MGRAM امروز:</b> <b>{today_mgram}</b>\n\n"
         f"💰 <b>امتیازات:</b>\n"
         f"  • در گردش: <b>{total_points:,}</b>\n"
         f"  • معادل TON: <b>{total_points / POINTS_PER_TON:.2f}</b>\n"
@@ -1508,6 +1573,7 @@ def start_handler(message):
         f"  💰 هر جلسه {MINING_SESSION_HOURS} ساعته امتیاز جمع کن\n"
         f"  📈 ماینرت رو ارتقا بده تا سریع‌تر بشه\n"
         f"  🏭 تجهیزات بخر تا ضریب دائمی بگیری\n"
+        f"  📢 تسک‌های MGRAM رو انجام بده (<b>+{POINTS_MGRAM_TASK}</b> هر تسک)\n"
         f"  🎁 صندوق شانس و ماموریت‌ها رو انجام بده\n"
         f"  💎 امتیازها رو به TON تبدیل کن\n\n"
         f"{DIV}\n\n"
@@ -1540,7 +1606,6 @@ def message_handler(message):
     text = (message.text or "").strip()
     save_user(message.from_user)
 
-    # پیام همگانی
     if user_states.get(uid, {}).get("flow") == "broadcast" and is_owner(uid):
         if text in ("❌ لغو", "/cancel"):
             user_states.pop(uid, None)
@@ -1549,7 +1614,6 @@ def message_handler(message):
         do_broadcast(message)
         return
 
-    # پاسخ ادمین به پشتیبانی
     if uid in admin_reply_state and is_admin(uid):
         target_uid = admin_reply_state[uid]
         try:
@@ -1600,13 +1664,14 @@ def message_handler(message):
             handle_settings_card(message, state)
             return
 
-    # منوی کاربر
     if text == "⛏️ معدن":
         show_mining(message.chat.id, uid)
     elif text == "📈 ارتقای ماینر":
         show_upgrade_miner(message.chat.id, uid)
     elif text == "🏭 تجهیزات":
         show_equipment(message.chat.id, uid)
+    elif text == "📢 تسک‌های درآمدی":
+        show_mgram_tasks(message.chat.id, uid)
     elif text == "📅 ماموریت‌ها":
         show_missions(message.chat.id, uid)
     elif text == "🎁 صندوق شانس":
@@ -1625,7 +1690,6 @@ def message_handler(message):
         show_guide(message.chat.id, uid)
     elif text == "📞 پشتیبانی":
         show_support(message.chat.id, uid)
-    # ادمین
     elif text == "📊 آمار کاربران" and is_admin(uid):
         show_admin_stats(message.chat.id)
     elif text == "📢 کانال‌ها" and is_admin(uid):
@@ -1835,8 +1899,7 @@ def handle_vip_receipt_media(message):
         f"✅ <b>رسید دریافت شد!</b>\n\n{DIV}\n"
         f"💎 پلن: {t['emoji']} <b>{t['name']}</b>\n"
         f"💰 مبلغ: <b>{t['price']:,}</b> تومن\n\n"
-        f"⏳ منتظر تایید مدیریت...\n"
-        f"در صورت تایید به شما اطلاع داده می‌شود.",
+        f"⏳ منتظر تایید مدیریت...",
         parse_mode="HTML",
         reply_markup=main_menu_keyboard(uid)
     )
@@ -1870,6 +1933,80 @@ def callback_handler(call):
 
     if not is_bot_enabled() and not is_admin(uid):
         bot.answer_callback_query(call.id, "ربات موقتاً خاموش است.", show_alert=True)
+        return
+
+    # ============ تسک MGRAM ============
+    if data.startswith("mgram_check:"):
+        try:
+            task_ids_str = data.split(":", 1)[1]
+        except IndexError:
+            bot.answer_callback_query(call.id, "❌ خطا.", show_alert=True)
+            return
+
+        task_ids = [int(x) for x in task_ids_str.split(",") if x.strip().isdigit()]
+        if not task_ids:
+            bot.answer_callback_query(call.id, "❌ خطا در شناسه تسک.", show_alert=True)
+            return
+
+        today = get_today_str()
+        done_today = mgram_logs_col.count_documents({"user_id": str(uid), "date": today})
+        remaining = max(0, MGRAM_DAILY_TASK_LIMIT - done_today)
+
+        if remaining == 0:
+            bot.answer_callback_query(
+                call.id,
+                f"⚠️ سهمیه امروز تکمیل شده ({MGRAM_DAILY_TASK_LIMIT} تسک). فردا دوباره امتحان کن!",
+                show_alert=True
+            )
+            return
+
+        verified_new = 0
+        total_awarded = 0
+        for tid in task_ids:
+            if verified_new >= remaining:
+                break
+            already = mgram_logs_col.find_one({
+                "user_id": str(uid),
+                "date": today,
+                "task_id": str(tid)
+            })
+            if already:
+                continue
+            if check_sponsor_tasks(uid, [tid]):
+                mgram_logs_col.insert_one({
+                    "user_id": str(uid),
+                    "date": today,
+                    "task_id": str(tid),
+                    "points": POINTS_MGRAM_TASK,
+                    "created_at": time.time()
+                })
+                add_points(uid, POINTS_MGRAM_TASK)
+                users_col.update_one({"user_id": str(uid)}, {"$inc": {"total_mgram_tasks": 1}})
+                verified_new += 1
+                total_awarded += POINTS_MGRAM_TASK
+
+        if total_awarded > 0:
+            bot.answer_callback_query(call.id, f"✅ {verified_new} تسک! +{total_awarded} امتیاز")
+            try:
+                bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
+            except Exception:
+                pass
+            new_pts = get_user(uid).get("points", 0)
+            bot.send_message(
+                call.message.chat.id,
+                f"🎉 <b>{verified_new} تسک با موفقیت انجام شد!</b>\n\n{DIV}\n"
+                f"💰 <b>+{total_awarded} امتیاز</b> به حسابت اضافه شد.\n"
+                f"📊 امتیاز فعلی: <b>{new_pts}</b>\n"
+                f"💎 معادل: <b>{new_pts / POINTS_PER_TON:.4f} TON</b>",
+                parse_mode="HTML",
+                reply_markup=main_menu_keyboard(uid)
+            )
+        else:
+            bot.answer_callback_query(
+                call.id,
+                "❌ تسک‌ها هنوز تایید نشدن. ابتدا در کانال‌ها عضو شو.",
+                show_alert=True
+            )
         return
 
     # بررسی عضویت
@@ -2023,7 +2160,6 @@ def callback_handler(call):
             f"💳 <b>شماره کارت:</b>\n<code>{esc(get_card_number())}</code>\n"
             f"👤 <b>به نام:</b> {esc(get_card_name())}\n\n"
             f"📸 <b>پس از واریز، تصویر رسید را در همین چت ارسال کن.</b>\n\n"
-            f"⚠️ فقط عکس یا فایل رسید بانکی\n\n"
             f"🛑 لغو: /cancel",
             parse_mode="HTML",
             reply_markup=cancel_kb()
