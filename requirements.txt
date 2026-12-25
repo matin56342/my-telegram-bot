@@ -3,4 +3,3 @@ pymongo
 requests
 dnspython
 Flask
-mgram-sdk
