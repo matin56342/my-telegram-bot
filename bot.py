@@ -26,17 +26,14 @@ OWNER_USERNAME = "SPIDER_FF1"
 DEFAULT_REQUIRED_CHANNELS = ["@testhon_arz", "@testhon_ton"]
 WITHDRAWAL_CHANNEL = "@testhon_ton"
 
-# --- اقتصاد ---
 POINTS_PER_TON = 8000
 MIN_WITHDRAWAL_POINTS = 800
 MIN_WITHDRAWAL_TON = 0.1
 MAX_WITHDRAWAL_TON = 0.1
 
-# --- ماینینگ ---
 MINING_SESSION_HOURS = 4
 BASE_SESSIONS_PER_DAY = 6
 
-# سطوح ماینر: (سطح، امتیاز/ساعت، هزینه ارتقا به بعدی)
 MINER_LEVELS = [
     (1, 10, 300),
     (2, 16, 1200),
@@ -47,7 +44,6 @@ MINER_LEVELS = [
     (7, 180, None),
 ]
 
-# تجهیزات: (آیدی، نام، ایموجی، درصد بونوس، قیمت)
 EQUIPMENT = [
     ("pickaxe", "کلنگ دستی", "🔧", 10, 200),
     ("hammer", "چکش برقی", "🔨", 20, 800),
@@ -57,7 +53,6 @@ EQUIPMENT = [
     ("factory", "کارخانه", "🏭", 75, 150000),
 ]
 
-# VIP
 VIP_TIERS = {
     "silver": {
         "name": "نقره‌ای", "emoji": "🥈", "price": 50000, "days": 30,
@@ -76,12 +71,10 @@ VIP_TIERS = {
     },
 }
 
-# صندوق شانس: (امتیاز، شانس٪)
 LUCKY_BOX_REWARDS = [
     (30, 40), (60, 30), (120, 15), (300, 10), (800, 5),
 ]
 
-# ماموریت‌های روزانه: (آیدی، نام، ایموجی، جایزه)
 DAILY_MISSIONS = [
     ("start_mining", "شروع ماینینگ", "⛏️", 30),
     ("collect_3", "۳ جلسه جمع‌آوری", "📦", 80),
@@ -91,7 +84,6 @@ DAILY_MISSIONS = [
     ("view_profile", "مشاهده پروفایل", "👤", 10),
 ]
 
-# دستاوردها
 ACHIEVEMENTS = {
     "first_session": ("🥉", "معدن‌کار تازه‌کار", "اولین جلسه ماین", 50),
     "10_sessions": ("🥈", "معدن‌کار فعال", "۱۰ جلسه ماین", 200),
@@ -101,7 +93,6 @@ ACHIEVEMENTS = {
     "emperor": ("👑", "امپراتور", "رسیدن به L7", 50000),
 }
 
-# دعوت
 POINTS_PER_REFERRAL = 100
 DAILY_REFERRAL_LIMIT = 50
 POINTS_PER_REFERRAL_L2 = 20
@@ -177,13 +168,14 @@ def get_bot_username():
     return BOT_USERNAME
 
 
+# 🎨 دکمه‌های رنگی مدرن
 def ui_button(text, cb_data, color="primary"):
     emoji_map = {"success": "🟢", "danger": "🔴", "warning": "🟡", "primary": "🔵"}
     prefix = emoji_map.get(color, "")
     styled = f"{prefix} {text}" if prefix else text
     try:
         return types.InlineKeyboardButton(styled, callback_data=cb_data, style=color)
-    except TypeError:
+    except Exception:
         return types.InlineKeyboardButton(styled, callback_data=cb_data)
 
 
@@ -193,7 +185,7 @@ def url_button(text, url, color="primary"):
     styled = f"{prefix} {text}" if prefix else text
     try:
         return types.InlineKeyboardButton(styled, url=url, style=color)
-    except TypeError:
+    except Exception:
         return types.InlineKeyboardButton(styled, url=url)
 
 
@@ -276,7 +268,7 @@ def main_menu_keyboard(user_id):
         types.KeyboardButton("🏭 تجهیزات"),
         types.KeyboardButton("📅 ماموریت‌ها"),
         types.KeyboardButton("🎁 صندوق شانس"),
-        types.KeyboardButton("💰 خزانه"),
+        types.KeyboardButton("💸 برداشت"),
         types.KeyboardButton("👑 VIP"),
         types.KeyboardButton("🏆 لیدربرد"),
         types.KeyboardButton("👥 دعوت"),
@@ -299,6 +291,7 @@ def main_menu_keyboard(user_id):
             types.KeyboardButton("📊 آمار کاربران"),
             types.KeyboardButton("📢 کانال‌ها"),
             types.KeyboardButton("🎫 مدیریت VIP"),
+            types.KeyboardButton("⚙️ تنظیمات"),
             types.KeyboardButton("🔴 خاموش کردن ربات" if is_bot_enabled() else "🟢 روشن کردن ربات"),
         )
     return kb
@@ -338,7 +331,7 @@ def show_join_message(chat_id, failed):
     kb = types.InlineKeyboardMarkup(row_width=1)
     for ch in failed:
         kb.add(url_button(f"📢 عضویت در {ch}", f"https://t.me/{ch.lstrip('@')}", "primary"))
-    kb.add(ui_button("✅ بررسی عضویت", "check_membership", "success"))
+    kb.add(ui_button("بررسی عضویت", "check_membership", "success"))
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
@@ -356,7 +349,6 @@ def save_user(user, referrer_id=None):
             "referred_credited": False,
             "joined_at": time.time(),
             "last_seen": time.time(),
-            # ماینینگ
             "mining_level": 1,
             "mining_start": None,
             "mining_end": None,
@@ -368,20 +360,15 @@ def save_user(user, referrer_id=None):
             "total_mined": 0,
             "weekly_points": 0,
             "weekly_key": "",
-            # استریک
             "last_mining_day": "",
             "streak_days": 0,
-            # تجهیزات و دستاورد
             "equipment": [],
             "achievements": [],
-            # صندوق شانس
             "lucky_box_date": "",
             "lucky_box_count": 0,
-            # VIP
             "vip_tier": None,
             "vip_expires": 0,
             "daily_bonus_date": "",
-            # دعوت
             "refs_today": 0,
             "refs_date": "",
         })
@@ -459,16 +446,13 @@ def credit_referrer_if_needed(user_id):
     add_points(referrer_id, POINTS_PER_REFERRAL)
     users_col.update_one({"user_id": uid}, {"$set": {"referred_credited": True}})
 
-    # آپدیت شمارنده روزانه دعوت معرف
     if referrer.get("refs_date") != today:
         users_col.update_one({"user_id": str(referrer_id)}, {"$set": {"refs_today": 1, "refs_date": today}})
     else:
         users_col.update_one({"user_id": str(referrer_id)}, {"$inc": {"refs_today": 1}})
 
-    # ماموریت دعوت
     complete_mission(referrer_id, "refer_1")
 
-    # پاداش سطح ۲
     level2_referrer = referrer.get("referred_by")
     if level2_referrer and str(level2_referrer) != uid:
         if get_user(level2_referrer):
@@ -512,7 +496,6 @@ def complete_mission(uid, mission_id):
     })
     add_points(uid, reward)
 
-    # چک بونوس همه ماموریت‌ها
     done_count = missions_col.count_documents({
         "user_id": str(uid),
         "date": today,
@@ -601,7 +584,6 @@ def show_mining(chat_id, uid):
 
     if ms and me:
         if now < me:
-            # در حال ماین
             elapsed = now - ms
             total = me - ms
             progress_pct = int(min(100, (elapsed / total) * 100))
@@ -623,7 +605,6 @@ def show_mining(chat_id, uid):
             bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
             return
         else:
-            # آماده جمع‌آوری
             pts = int(rate * MINING_SESSION_HOURS)
             text = (
                 f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
@@ -638,7 +619,6 @@ def show_mining(chat_id, uid):
             bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
             return
 
-    # جلسه‌ای وجود ندارد
     if sessions_today >= max_sessions:
         text = (
             f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
@@ -725,7 +705,6 @@ def collect_mining(uid):
     else:
         inc["weekly_points"] = pts
 
-    # استریک
     last_day = user.get("last_mining_day", "")
     if last_day == yesterday:
         new_streak = user.get("streak_days", 0) + 1
@@ -736,7 +715,6 @@ def collect_mining(uid):
     update["last_mining_day"] = today
     update["streak_days"] = new_streak
 
-    # تعداد جمع‌آوری امروز
     if user.get("collected_date") != today:
         update["collected_today"] = 1
         update["collected_date"] = today
@@ -748,7 +726,6 @@ def collect_mining(uid):
         {"$set": update, "$inc": inc}
     )
 
-    # ماموریت‌ها
     fresh = get_user(uid)
     if fresh.get("collected_today", 0) >= 3:
         complete_mission(uid, "collect_3")
@@ -836,10 +813,11 @@ def show_upgrade_miner(chat_id, uid):
     kb = types.InlineKeyboardMarkup(row_width=1)
     if user.get("points", 0) >= final_cost:
         kb.add(ui_button(f"ارتقا به L{level + 1} ({final_cost} امتیاز)", "miner_upgrade", "success"))
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
     else:
         need = final_cost - user.get("points", 0)
         text += f"\n\n❌ <b>{need}</b> امتیاز دیگر نیاز داری."
-    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb if user.get("points", 0) >= final_cost else main_menu_keyboard(uid))
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
 def do_upgrade_miner(uid):
@@ -944,9 +922,10 @@ def show_lucky_box(chat_id, uid):
     kb = types.InlineKeyboardMarkup(row_width=1)
     if boxes_today < max_boxes:
         kb.add(ui_button("باز کردن صندوق", "lucky_open", "success"))
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
     else:
         text += f"\n🕐 فردا دوباره سر بزن!"
-    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb if boxes_today < max_boxes else main_menu_keyboard(uid))
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
 def open_lucky_box(uid):
@@ -982,9 +961,7 @@ def open_lucky_box(uid):
 def show_leaderboard(chat_id, uid):
     week_key = get_week_key()
 
-    # عادی
     top_all = list(users_col.find({"weekly_key": week_key}).sort("weekly_points", -1).limit(10))
-    # VIP
     vip_users = list(users_col.find({
         "weekly_key": week_key,
         "vip_tier": {"$ne": None},
@@ -1091,19 +1068,19 @@ def show_referral(chat_id, uid):
         f"  • امروز: <b>{refs_today}</b> از <b>{DAILY_REFERRAL_LIMIT}</b>\n"
         f"  • 💰 امتیاز فعلی: <b>{user.get('points', 0)}</b>\n\n"
         f"💡 هر عضو جدید = <b>+{POINTS_PER_REFERRAL} امتیاز</b>\n"
-        f"🎁 پاداش سطح ۲ = <b>+{POINTS_PER_REFERRAL_L2} امتیاز</b> (وقتی دوستت کسی رو دعوت کنه)\n"
+        f"🎁 پاداش سطح ۲ = <b>+{POINTS_PER_REFERRAL_L2} امتیاز</b>\n"
         f"⚠️ سقف روزانه: <b>{DAILY_REFERRAL_LIMIT}</b> نفر"
     )
     kb = types.InlineKeyboardMarkup(row_width=1)
     kb.add(url_button(
-        "📤 اشتراک‌گذاری لینک",
+        "اشتراک‌گذاری لینک",
         f"https://t.me/share/url?url={ref_link}&text=⛏️ با این لینک بیا و ماینر TON بساز!",
         "primary"
     ))
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
-# -------------------- خزانه / برداشت --------------------
+# -------------------- برداشت (قبلاً خزانه) --------------------
 def show_treasury(chat_id, uid):
     user = get_user(uid)
     if not user:
@@ -1112,7 +1089,7 @@ def show_treasury(chat_id, uid):
     ton_value = pts / POINTS_PER_TON
 
     text = (
-        f"💰 <b>خزانه</b>\n\n{DIV}\n\n"
+        f"💸 <b>برداشت</b>\n\n{DIV}\n\n"
         f"💰 <b>امتیاز فعلی:</b> {pts}\n"
         f"💎 <b>معادل تون:</b> {ton_value:.4f} TON\n\n"
         f"{DIV}\n\n"
@@ -1125,10 +1102,11 @@ def show_treasury(chat_id, uid):
     if pts >= MIN_WITHDRAWAL_POINTS:
         text += "✅ <b>می‌تونی برداشت کنی!</b>"
         kb.add(ui_button(f"برداشت {MIN_WITHDRAWAL_TON} TON", "withdraw_start", "success"))
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
     else:
         need = MIN_WITHDRAWAL_POINTS - pts
         text += f"❌ <b>{need}</b> امتیاز دیگر تا برداشت نیاز داری."
-    bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb if pts >= MIN_WITHDRAWAL_POINTS else main_menu_keyboard(uid))
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
 
 
 def create_withdrawal_request(uid, amount, wallet, points_deducted):
@@ -1324,7 +1302,6 @@ def show_admin_stats(chat_id):
     total_users = users_col.count_documents({})
     total_points = sum(u.get("points", 0) for u in users_col.find({}, {"points": 1}))
     total_mined = sum(u.get("total_mined", 0) for u in users_col.find({}, {"total_mined": 1}))
-    today = get_today_str()
     today_users = users_col.count_documents({"joined_at": {"$gte": time.time() - 86400}})
     active_today = users_col.count_documents({"last_seen": {"$gte": time.time() - 86400}})
     pending_withdraw = withdrawals_col.count_documents({"status": "pending"})
@@ -1390,20 +1367,15 @@ def show_vip_admin(chat_id):
     text += f"👥 کاربران VIP فعال: <b>{len(active)}</b>\n"
     text += f"⏳ درخواست‌های در انتظار: <b>{len(pending)}</b>\n\n"
 
+    kb = types.InlineKeyboardMarkup(row_width=1)
     if pending:
         for req in pending:
             tier = VIP_TIERS.get(req.get("tier"), {})
             text += (
                 f"📋 درخواست جدید:\n"
                 f"  👤 {esc(req.get('first_name', 'کاربر'))} (<code>{req['user_id']}</code>)\n"
-                f"  💎 {tier.get('emoji', '')} {tier.get('name', '')} — {req.get('price', 0):,} تومن\n"
-                f"  🔑 کد پیگیری: <code>{esc(req.get('tx_code', ''))}</code>\n\n"
+                f"  💎 {tier.get('emoji', '')} {tier.get('name', '')} — {req.get('price', 0):,} تومن\n\n"
             )
-
-    kb = types.InlineKeyboardMarkup(row_width=1)
-    if pending:
-        for req in pending:
-            tier = VIP_TIERS.get(req.get("tier"), {})
             kb.add(ui_button(
                 f"تایید {req.get('first_name', 'کاربر')} — {tier.get('emoji', '')}",
                 f"vip_approve:{req['_id']}",
@@ -1517,7 +1489,6 @@ def start_handler(message):
 
     credit_referrer_if_needed(uid)
 
-    # پاداش روزانه VIP
     user = get_user(uid)
     today = get_today_str()
     if user and user.get("daily_bonus_date") != today:
@@ -1616,11 +1587,11 @@ def message_handler(message):
             user_states.pop(uid, None)
             show_main_menu(message.chat.id, uid, "🛑 لغو شد.")
             return
+        if state.get("flow") == "vip_receipt":
+            bot.reply_to(message, "📸 لطفاً تصویر رسید واریز را ارسال کن (عکس یا فایل).\n\n🛑 لغو: /cancel")
+            return
         if state.get("flow") == "withdraw":
             handle_withdraw_input(message, state)
-            return
-        if state.get("flow") == "vip_code":
-            handle_vip_code(message, state)
             return
         if state.get("flow") == "support":
             handle_support_input(message, state)
@@ -1635,7 +1606,7 @@ def message_handler(message):
             handle_settings_card(message, state)
             return
 
-    # منوی اصلی کاربر
+    # منوی کاربر
     if text == "⛏️ معدن":
         show_mining(message.chat.id, uid)
     elif text == "📈 ارتقای ماینر":
@@ -1646,7 +1617,7 @@ def message_handler(message):
         show_missions(message.chat.id, uid)
     elif text == "🎁 صندوق شانس":
         show_lucky_box(message.chat.id, uid)
-    elif text == "💰 خزانه":
+    elif text == "💸 برداشت":
         show_treasury(message.chat.id, uid)
     elif text == "👑 VIP":
         show_vip(message.chat.id, uid)
@@ -1671,8 +1642,12 @@ def message_handler(message):
         show_admins_admin(message.chat.id)
     elif text == "📢 پیام همگانی" and is_owner(uid):
         show_broadcast_prompt(message.chat.id)
-    elif text == "⚙️ تنظیمات" and is_admin(uid):
-        show_settings(message.chat.id)
+    elif "⚙" in text and "تنظیمات" in text and is_admin(uid):
+        try:
+            show_settings(message.chat.id)
+        except Exception as e:
+            print(f"[ERROR] settings: {e}")
+            bot.reply_to(message, f"❌ خطا در باز کردن تنظیمات: {e}")
     elif text == "🔴 خاموش کردن ربات" and is_admin(uid):
         set_bot_enabled(False)
         bot.reply_to(message, "🔴 ربات خاموش شد.", reply_markup=main_menu_keyboard(uid))
@@ -1712,58 +1687,6 @@ def handle_withdraw_input(message, state):
             parse_mode="HTML",
             reply_markup=main_menu_keyboard(uid)
         )
-
-
-def handle_vip_code(message, state):
-    uid = message.from_user.id
-    text = (message.text or "").strip()
-    if len(text) < 3:
-        bot.reply_to(message, "❌ کد پیگیری معتبر نیست.", reply_markup=cancel_kb())
-        return
-    tier = state.get("tier")
-    if tier not in VIP_TIERS:
-        user_states.pop(uid, None)
-        bot.reply_to(message, "❌ خطا.", reply_markup=main_menu_keyboard(uid))
-        return
-    t = VIP_TIERS[tier]
-    vip_requests_col.insert_one({
-        "user_id": str(uid),
-        "first_name": message.from_user.first_name or "کاربر",
-        "tier": tier,
-        "price": t["price"],
-        "tx_code": text,
-        "status": "pending",
-        "created_at": time.time()
-    })
-    user_states.pop(uid, None)
-    bot.reply_to(
-        message,
-        f"✅ <b>درخواست VIP ثبت شد!</b>\n\n{DIV}\n"
-        f"💎 پلن: {t['emoji']} <b>{t['name']}</b>\n"
-        f"💰 مبلغ: <b>{t['price']:,}</b> تومن\n"
-        f"🔑 کد: <code>{esc(text)}</code>\n\n"
-        f"⏳ منتظر تایید مدیریت...",
-        parse_mode="HTML",
-        reply_markup=main_menu_keyboard(uid)
-    )
-    # اطلاع به مالک
-    try:
-        kb = types.InlineKeyboardMarkup(row_width=2)
-        kb.add(
-            ui_button("تایید", f"vip_approve:{uid}", "success"),
-            ui_button("رد", f"vip_reject:{uid}", "danger")
-        )
-        bot.send_message(
-            OWNER_USER_ID,
-            f"🎫 <b>درخواست VIP جدید!</b>\n\n{DIV}\n"
-            f"👤 {esc(message.from_user.first_name or 'کاربر')} (<code>{uid}</code>)\n"
-            f"💎 {t['emoji']} {t['name']} — {t['price']:,} تومن\n"
-            f"🔑 کد: <code>{esc(text)}</code>",
-            parse_mode="HTML",
-            reply_markup=kb
-        )
-    except Exception:
-        pass
 
 
 def handle_support_input(message, state):
@@ -1869,15 +1792,80 @@ def handle_settings_card(message, state):
         return
     text = (message.text or "").strip()
     if len(text) < 4:
-        bot.reply_to(message, "❌ مقدار نامعتبر.", reply_markup=cancel_kb())
+        bot.reply_to(message, "❌ مقدار نامعتبر. حداقل ۴ کاراکتر.", reply_markup=cancel_kb())
         return
     key = state.get("key")
-    if key == "card_number":
-        set_setting("card_number", text)
-    elif key == "card_name":
-        set_setting("card_name", text)
+    try:
+        if key == "card_number":
+            set_setting("card_number", text)
+        elif key == "card_name":
+            set_setting("card_name", text)
+        user_states.pop(uid, None)
+        bot.reply_to(message, "✅ تنظیمات ذخیره شد.", reply_markup=main_menu_keyboard(uid))
+    except Exception as e:
+        print(f"[ERROR] settings save: {e}")
+        bot.reply_to(message, f"❌ خطا: {e}", reply_markup=main_menu_keyboard(uid))
+
+
+# -------------------- ✅ هندلر رسید VIP --------------------
+@bot.message_handler(
+    content_types=['photo', 'video', 'document'],
+    func=lambda m: user_states.get(m.from_user.id, {}).get("flow") == "vip_receipt"
+)
+def handle_vip_receipt_media(message):
+    uid = message.from_user.id
+    state = user_states.get(uid)
+    if not state:
+        return
+    tier = state.get("tier")
+    if tier not in VIP_TIERS:
+        user_states.pop(uid, None)
+        bot.reply_to(message, "❌ خطا. دوباره از منوی VIP تلاش کن.", reply_markup=main_menu_keyboard(uid))
+        return
+    t = VIP_TIERS[tier]
+
+    req_data = {
+        "user_id": str(uid),
+        "first_name": message.from_user.first_name or "کاربر",
+        "username": message.from_user.username,
+        "tier": tier,
+        "price": t["price"],
+        "status": "pending",
+        "created_at": time.time(),
+    }
+    req_id = vip_requests_col.insert_one(req_data).inserted_id
     user_states.pop(uid, None)
-    bot.reply_to(message, f"✅ تنظیمات ذخیره شد.", reply_markup=main_menu_keyboard(uid))
+
+    bot.reply_to(
+        message,
+        f"✅ <b>رسید دریافت شد!</b>\n\n{DIV}\n"
+        f"💎 پلن: {t['emoji']} <b>{t['name']}</b>\n"
+        f"💰 مبلغ: <b>{t['price']:,}</b> تومن\n\n"
+        f"⏳ منتظر تایید مدیریت...\n"
+        f"در صورت تایید به شما اطلاع داده می‌شود.",
+        parse_mode="HTML",
+        reply_markup=main_menu_keyboard(uid)
+    )
+
+    kb = types.InlineKeyboardMarkup(row_width=2)
+    kb.add(
+        ui_button("تایید", f"vip_approve:{req_id}", "success"),
+        ui_button("رد", f"vip_reject:{req_id}", "danger")
+    )
+    try:
+        bot.send_message(
+            OWNER_USER_ID,
+            f"🎫 <b>درخواست VIP جدید!</b>\n\n{DIV}\n"
+            f"👤 {esc(message.from_user.first_name or 'کاربر')}\n"
+            f"🆔 <code>{uid}</code>\n"
+            f"💎 {t['emoji']} <b>{t['name']}</b> — <b>{t['price']:,}</b> تومن\n\n"
+            f"📸 رسید پیوست شده در پیام بعدی 👇",
+            parse_mode="HTML",
+            reply_markup=kb
+        )
+        bot.forward_message(OWNER_USER_ID, message.chat.id, message.message_id)
+    except Exception as e:
+        print(f"VIP receipt forward error: {e}")
 
 
 # -------------------- Callback Handler --------------------
@@ -1904,6 +1892,7 @@ def callback_handler(call):
         except Exception:
             pass
         show_main_menu(call.message.chat.id, uid, "🎉 <b>خوش آمدی!</b>")
+        return
 
     # شروع ماینینگ
     if data == "mining_start":
@@ -1917,6 +1906,7 @@ def callback_handler(call):
             show_mining(call.message.chat.id, uid)
         else:
             bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
+        return
 
     # جمع‌آوری
     if data == "mining_collect":
@@ -1939,6 +1929,7 @@ def callback_handler(call):
             bot.send_message(call.message.chat.id, text, parse_mode="HTML", reply_markup=kb)
         else:
             bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
+        return
 
     # ارتقای ماینر
     if data == "miner_upgrade":
@@ -1952,6 +1943,7 @@ def callback_handler(call):
             show_upgrade_miner(call.message.chat.id, uid)
         else:
             bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
+        return
 
     # خرید تجهیزات
     if data.startswith("eq_buy:"):
@@ -1966,9 +1958,11 @@ def callback_handler(call):
             show_equipment(call.message.chat.id, uid)
         else:
             bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
+        return
 
     if data.startswith("eq_insufficient:"):
         bot.answer_callback_query(call.id, "❌ امتیاز کافی نداری!", show_alert=True)
+        return
 
     # صندوق شانس
     if data == "lucky_open":
@@ -1988,6 +1982,7 @@ def callback_handler(call):
             bot.send_message(call.message.chat.id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
         else:
             bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
+        return
 
     # شروع برداشت
     if data == "withdraw_start":
@@ -2015,15 +2010,16 @@ def callback_handler(call):
             parse_mode="HTML",
             reply_markup=cancel_kb()
         )
+        return
 
-    # VIP
+    # VIP خرید
     if data.startswith("vip_buy:"):
         tier = data.split(":", 1)[1]
         if tier not in VIP_TIERS:
             bot.answer_callback_query(call.id, "❌ پلن نامعتبر.", show_alert=True)
             return
         t = VIP_TIERS[tier]
-        user_states[uid] = {"flow": "vip_code", "tier": tier}
+        user_states[uid] = {"flow": "vip_receipt", "tier": tier}
         bot.answer_callback_query(call.id)
         bot.send_message(
             call.message.chat.id,
@@ -2032,22 +2028,27 @@ def callback_handler(call):
             f"⏱️ مدت: <b>{t['days']}</b> روز\n\n"
             f"💳 <b>شماره کارت:</b>\n<code>{esc(get_card_number())}</code>\n"
             f"👤 <b>به نام:</b> {esc(get_card_name())}\n\n"
-            f"📝 پس از واریز، <b>کد پیگیری تراکنش</b> را ارسال کن.\n\n"
+            f"📸 <b>پس از واریز، تصویر رسید را در همین چت ارسال کن.</b>\n\n"
+            f"⚠️ فقط عکس یا فایل رسید بانکی\n\n"
             f"🛑 لغو: /cancel",
             parse_mode="HTML",
             reply_markup=cancel_kb()
         )
+        return
 
-    # تایید/رد VIP توسط مالک
+    # تایید VIP توسط مالک
     if data.startswith("vip_approve:"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
             return
         try:
-            target_uid = data.split(":", 1)[1]
-            req = vip_requests_col.find_one({"user_id": str(target_uid), "status": "pending"})
+            req_id = data.split(":", 1)[1]
+            req = vip_requests_col.find_one({"_id": ObjectId(req_id)})
             if not req:
-                bot.answer_callback_query(call.id, "❌ درخواست پیدا نشد.", show_alert=True)
+                bot.answer_callback_query(call.id, "❌ پیدا نشد.", show_alert=True)
+                return
+            if req.get("status") != "pending":
+                bot.answer_callback_query(call.id, "❌ قبلاً پردازش شده.", show_alert=True)
                 return
             tier = req.get("tier")
             if tier not in VIP_TIERS:
@@ -2056,21 +2057,21 @@ def callback_handler(call):
             t = VIP_TIERS[tier]
             expires = time.time() + t["days"] * 86400
             users_col.update_one(
-                {"user_id": str(target_uid)},
+                {"user_id": str(req["user_id"])},
                 {"$set": {"vip_tier": tier, "vip_expires": expires}}
             )
             vip_requests_col.update_one(
                 {"_id": req["_id"]},
                 {"$set": {"status": "approved", "processed_at": time.time()}}
             )
-            bot.answer_callback_query(call.id, f"✅ تایید شد!")
+            bot.answer_callback_query(call.id, "✅ تایید شد!")
             try:
                 bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
             except Exception:
                 pass
             try:
                 bot.send_message(
-                    int(target_uid),
+                    int(req["user_id"]),
                     f"🎉 <b>VIP فعال شد!</b>\n\n{DIV}\n\n"
                     f"{t['emoji']} <b>{t['name']}</b>\n"
                     f"⏱️ مدت: <b>{t['days']}</b> روز\n"
@@ -2082,14 +2083,16 @@ def callback_handler(call):
                 pass
         except Exception as e:
             bot.answer_callback_query(call.id, f"❌ خطا: {e}", show_alert=True)
+        return
 
+    # رد VIP توسط مالک
     if data.startswith("vip_reject:"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ دسترسی ندارید.", show_alert=True)
             return
         try:
-            target_uid = data.split(":", 1)[1]
-            req = vip_requests_col.find_one({"user_id": str(target_uid), "status": "pending"})
+            req_id = data.split(":", 1)[1]
+            req = vip_requests_col.find_one({"_id": ObjectId(req_id)})
             if req:
                 vip_requests_col.update_one(
                     {"_id": req["_id"]},
@@ -2100,16 +2103,18 @@ def callback_handler(call):
                 bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
             except Exception:
                 pass
-            try:
-                bot.send_message(
-                    int(target_uid),
-                    "❌ <b>درخواست VIP رد شد.</b>\n\nبرای پیگیری: @" + OWNER_USERNAME,
-                    parse_mode="HTML"
-                )
-            except Exception:
-                pass
+            if req:
+                try:
+                    bot.send_message(
+                        int(req["user_id"]),
+                        "❌ <b>درخواست VIP رد شد.</b>\n\nبرای پیگیری: @" + OWNER_USERNAME,
+                        parse_mode="HTML"
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             bot.answer_callback_query(call.id, f"❌ خطا: {e}", show_alert=True)
+        return
 
     # پاسخ پشتیبانی
     if data.startswith("support_reply_"):
@@ -2124,6 +2129,7 @@ def callback_handler(call):
         admin_reply_state[uid] = target
         bot.answer_callback_query(call.id, "📩 حالت پاسخ فعال شد.")
         bot.send_message(call.message.chat.id, f"📩 پاسخ به <code>{target}</code> — بنویسید:", parse_mode="HTML")
+        return
 
     # مدیریت کانال
     if data == "admin_add_channel":
@@ -2133,6 +2139,7 @@ def callback_handler(call):
         user_states[uid] = {"flow": "add_channel"}
         bot.answer_callback_query(call.id)
         bot.send_message(call.message.chat.id, "📢 آیدی کانال را ارسال کن:\nمثال: <code>@mychannel</code>\n\n⚠️ ربات باید ادمین باشد.", parse_mode="HTML", reply_markup=cancel_kb())
+        return
 
     if data.startswith("admin_del_channel:"):
         if not is_admin(uid):
@@ -2151,6 +2158,7 @@ def callback_handler(call):
             show_channels_admin(call.message.chat.id)
         else:
             bot.answer_callback_query(call.id, "❌ پیدا نشد.", show_alert=True)
+        return
 
     if data == "admin_back":
         bot.answer_callback_query(call.id)
@@ -2159,6 +2167,7 @@ def callback_handler(call):
         except Exception:
             pass
         show_main_menu(call.message.chat.id, uid)
+        return
 
     # مدیریت ادمین
     if data == "owner_add_admin":
@@ -2168,6 +2177,7 @@ def callback_handler(call):
         user_states[OWNER_USER_ID] = {"flow": "add_admin"}
         bot.answer_callback_query(call.id)
         bot.send_message(call.message.chat.id, "👤 آیدی عددی کاربر را ارسال کن:\nمثال: <code>123456789</code>", parse_mode="HTML", reply_markup=cancel_kb())
+        return
 
     if data.startswith("owner_del_admin:"):
         if not is_owner(uid):
@@ -2184,6 +2194,7 @@ def callback_handler(call):
             show_admins_admin(call.message.chat.id)
         else:
             bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
+        return
 
     # تنظیمات
     if data == "settings_card_number":
@@ -2193,6 +2204,7 @@ def callback_handler(call):
         user_states[uid] = {"flow": "settings_card", "key": "card_number"}
         bot.answer_callback_query(call.id)
         bot.send_message(call.message.chat.id, "💳 شماره کارت جدید را ارسال کن:", reply_markup=cancel_kb())
+        return
 
     if data == "settings_card_name":
         if not is_admin(uid):
@@ -2201,8 +2213,9 @@ def callback_handler(call):
         user_states[uid] = {"flow": "settings_card", "key": "card_name"}
         bot.answer_callback_query(call.id)
         bot.send_message(call.message.chat.id, "👤 نام صاحب کارت جدید را ارسال کن:", reply_markup=cancel_kb())
+        return
 
-    # برداشت — تایید / رد توسط مالک
+    # برداشت — تایید/رد توسط مالک
     if data.startswith("wstat_"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔", show_alert=True)
@@ -2256,7 +2269,7 @@ def callback_handler(call):
             edit_withdraw_channel(req, "rejected")
             bot.answer_callback_query(call.id, "❌ رد شد و امتیاز برگشت.")
             try:
-                bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, replyup=None)
+                bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
             except Exception:
                 pass
             try:
@@ -2269,6 +2282,7 @@ def callback_handler(call):
                 )
             except Exception:
                 pass
+        return
 
     bot.answer_callback_query(call.id)
 
