@@ -12,10 +12,10 @@ try:
         mgram_client = Mgram(MGRAM_API_KEY)
         print("✅ MGRAM SDK initialized.")
     else:
-        print("⚠️ MGRAM_API_KEY تنظیم نشده — درآمدزایی MGRAM غیرفعال است.")
+        print("⚠️ MGRAM_API_KEY تنظیم نشده — تسک‌ها غیرفعال.")
 except Exception as e:
     mgram_client = None
-    print(f"⚠️ خطا در بارگذاری mgram-sdk: {e}")
+    print(f"⚠️ خطا در mgram-sdk: {e}")
 
 
 def _resolve_maybe_async(value):
@@ -73,7 +73,7 @@ def get_sponsor_tasks(user_id):
 
         return []
     except Exception as e:
-        print(f"❌ خطای MGRAM get_tasks: {e}")
+        print(f"❌ MGRAM get_tasks: {e}")
         return []
 
 
@@ -104,27 +104,23 @@ def check_sponsor_tasks(user_id, task_ids):
 
         return False
     except Exception as e:
-        print(f"❌ خطای MGRAM check_tasks: {e}")
+        print(f"❌ MGRAM check_tasks: {e}")
         return False
 
 
-def build_tasks_keyboard(tasks, action_code=""):
+def build_tasks_keyboard(tasks):
     kb = types.InlineKeyboardMarkup(row_width=1)
     task_ids = []
-
     for task in tasks:
         tid = _task_attr(task, "id", "task_id")
         link = _task_attr(task, "link", "url")
         text = _task_attr(task, "button_text", "title", "text", default="📢 عضویت")
-
         if link:
-            kb.add(types.InlineKeyboardButton(text=str(text), url=str(link)))
+            kb.add(types.InlineKeyboardButton(f"🔵 {text}", url=str(link)))
         if tid is not None:
             task_ids.append(str(tid))
-
-    cb = f"mgram_check:{','.join(task_ids)}:{action_code}"
+    cb = f"mgram_check:{','.join(task_ids)}"
     if len(cb.encode("utf-8")) > 64:
-        cb = f"mgram_check:{','.join(task_ids[:5])}:{action_code}"
-
-    kb.add(types.InlineKeyboardButton("✅ بررسی تسک‌ها", callback_data=cb))
+        cb = f"mgram_check:{','.join(task_ids[:5])}"
+    kb.add(types.InlineKeyboardButton("🟢 بررسی تسک‌ها", callback_data=cb))
     return kb
