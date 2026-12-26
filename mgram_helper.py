@@ -42,59 +42,115 @@ def _task_attr(task, *names, default=""):
     return default
 
 
-def get_sponsor_tasks(user_id):
-    """دریافت لیست تسک‌های اسپانسری از MGRAM"""
-    if not mgram_client:
-        print(f"[DEBUG MGRAM] mgram_client is None!")
-        return []
+def _call_get_tasks_safely(user_id, **kwargs):
+    """
+    فراخوانی get_tasks با پارامترهای مجاز SDK.
+    اگر SDK پارامتری را قبول نکند، آن را حذف می‌کند تا TypeError ندهد.
+    """
     try:
-        res = mgram_client.get_tasks(user_id)
-        print(f"[DEBUG MGRAM] get_tasks({user_id}) raw => {res}")
-        res = _resolve_maybe_async(res)
-        print(f"[DEBUG MGRAM] get_tasks resolved => {res}")
+        sig = inspect.signature(mgram_client.get_tasks)
+        params = sig.parameters
+        has_var_kw = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+        filtered = {
+            k: v for k, v in kwargs.items()
+            if has_var_kw or k in params
+        }
+    except Exception:
+        filtered = {}
 
-        if isinstance(res, list):
-            print(f"[DEBUG MGRAM] ✅ {len(res)} tasks as list")
-            return res
+    try:
+        return mgram_client.get_tasks(user_id, **filtered), filtered
+    except TypeError:
+        # اگر باز هم TypeError داد، بدون پارامتر اضافه صدا بزن
+        return mgram_client.get_tasks(user_id), {}
 
-        if isinstance(res, dict):
-            if res.get("skip"):
-                print(f"[DEBUG MGRAM] ⚠️ SKIP, reason: {res.get('reason', '?')}")
-                return []
-            tasks = res.get("tasks") or res.get("pending") or res.get("items")
-            if isinstance(tasks, list):
-                print(f"[DEBUG MGRAM] ✅ {len(tasks)} tasks in dict")
-                return tasks
-            return []
 
-        if res is not None:
-            if getattr(res, "skip", False):
-                print(f"[DEBUG MGRAM] ⚠️ object skip, reason: {getattr(res, 'reason', '?')}")
-                return []
-            tasks = (
-                getattr(res, "tasks", None)
-                or getattr(res, "pending", None)
-                or getattr(res, "items", None)
-            )
-            if tasks:
-                print(f"[DEBUG MGRAM] ✅ {len(tasks)} tasks as object")
-                return list(tasks)
-
-        print(f"[DEBUG MGRAM] ❌ empty result")
+def get_sponsor_tasks(user_id):
+    """
+    دریافت لیست تسک‌های MGRAM با چند حالت تست (زبان و limit).
+    """
+    if not mgram_client:
+        print("[DEBUG MGRAM] mgram_client is None!")
         return []
+
+    try:
+        try:
+            print(f"[DEBUG MGRAM] get_tasks signature: {inspect.signature(mgram_client.get_tasks)}")
+        except Exception:
+            pass
+
+        attempts = [
+            {"language_code": "en", "limit": 10},
+            {"language_code": "ru", "limit": 10},
+            {"limit": 10},
+            {"language_code": "en"},
+            {},
+        ]
+
+        for kwargs in attempts:
+            try:
+                raw, used_kwargs = _call_get_tasks_safely(user_id, **kwargs)
+            except Exception as e:
+                print(f"[DEBUG MGRAM] call failed with {kwargs}: {e}")
+                continue
+
+            res = _resolve_maybe_async(raw)
+
+            status = getattr(res, "status", None)
+            if status is None and isinstance(res, dict):
+                status = res.get("status")
+
+            skip = getattr(res, "skip", None)
+            if skip is None and isinstance(res, dict):
+                skip = res.get("skip")
+
+            print(
+                f"[DEBUG MGRAM] used={used_kwargs} => "
+                f"skip={skip}, status={status}, raw={res}"
+            )
+
+            tasks = []
+            if isinstance(res, list):
+                tasks = res
+            elif isinstance(res, dict):
+                if not res.get("skip"):
+                    tasks = res.get("tasks") or res.get("pending") or res.get("items") or []
+            elif res is not None:
+                if not getattr(res, "skip", False):
+                    tasks = (
+                        getattr(res, "tasks", None)
+                        or getattr(res, "pending", None)
+                        or getattr(res, "items", None)
+                        or []
+                    )
+
+            if tasks:
+                tasks_list = list(tasks)
+                print(f"[DEBUG MGRAM] ✅ {len(tasks_list)} tasks found with used={used_kwargs}")
+                return tasks_list
+
+        print("[DEBUG MGRAM] ❌ no tasks returned in any attempt")
+        return []
+
     except Exception as e:
         print(f"❌ MGRAM get_tasks error: {e}")
         return []
 
 
 def check_sponsor_tasks(user_id, task_ids):
-    """بررسی انجام تسک‌ها"""
+    """
+    بررسی انجام شدن تسک‌ها.
+    """
     if not mgram_client:
         return False
+
     try:
         res = mgram_client.check_tasks(user_id, task_ids)
-        print(f"[DEBUG MGRAM] check_tasks({user_id}, {task_ids}) => {res}")
+        print(f"[DEBUG MGRAM] check_tasks({user_id}, {task_ids}) raw => {res}")
         res = _resolve_maybe_async(res)
+        print(f"[DEBUG MGRAM] check_tasks resolved => {res}")
 
         if isinstance(res, bool):
             return res
@@ -123,16 +179,21 @@ def check_sponsor_tasks(user_id, task_ids):
 def build_tasks_keyboard(tasks):
     kb = types.InlineKeyboardMarkup(row_width=1)
     task_ids = []
+
     for task in tasks:
         tid = _task_attr(task, "id", "task_id")
         link = _task_attr(task, "link", "url")
         text = _task_attr(task, "button_text", "title", "text", default="📢 عضویت")
+
         if link:
             kb.add(types.InlineKeyboardButton(f"🔵 {text}", url=str(link)))
+
         if tid is not None:
             task_ids.append(str(tid))
+
     cb = f"mgram_check:{','.join(task_ids)}"
     if len(cb.encode("utf-8")) > 64:
         cb = f"mgram_check:{','.join(task_ids[:5])}"
+
     kb.add(types.InlineKeyboardButton("🟢 بررسی تسک‌ها", callback_data=cb))
     return kb
