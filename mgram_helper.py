@@ -43,25 +43,33 @@ def _task_attr(task, *names, default=""):
 
 
 def get_sponsor_tasks(user_id):
+    """دریافت لیست تسک‌های اسپانسری از MGRAM"""
     if not mgram_client:
+        print(f"[DEBUG MGRAM] mgram_client is None!")
         return []
     try:
         res = mgram_client.get_tasks(user_id)
+        print(f"[DEBUG MGRAM] get_tasks({user_id}) raw => {res}")
         res = _resolve_maybe_async(res)
+        print(f"[DEBUG MGRAM] get_tasks resolved => {res}")
 
         if isinstance(res, list):
+            print(f"[DEBUG MGRAM] ✅ {len(res)} tasks as list")
             return res
 
         if isinstance(res, dict):
             if res.get("skip"):
+                print(f"[DEBUG MGRAM] ⚠️ SKIP, reason: {res.get('reason', '?')}")
                 return []
             tasks = res.get("tasks") or res.get("pending") or res.get("items")
             if isinstance(tasks, list):
+                print(f"[DEBUG MGRAM] ✅ {len(tasks)} tasks in dict")
                 return tasks
             return []
 
         if res is not None:
             if getattr(res, "skip", False):
+                print(f"[DEBUG MGRAM] ⚠️ object skip, reason: {getattr(res, 'reason', '?')}")
                 return []
             tasks = (
                 getattr(res, "tasks", None)
@@ -69,19 +77,23 @@ def get_sponsor_tasks(user_id):
                 or getattr(res, "items", None)
             )
             if tasks:
+                print(f"[DEBUG MGRAM] ✅ {len(tasks)} tasks as object")
                 return list(tasks)
 
+        print(f"[DEBUG MGRAM] ❌ empty result")
         return []
     except Exception as e:
-        print(f"❌ MGRAM get_tasks: {e}")
+        print(f"❌ MGRAM get_tasks error: {e}")
         return []
 
 
 def check_sponsor_tasks(user_id, task_ids):
+    """بررسی انجام تسک‌ها"""
     if not mgram_client:
         return False
     try:
         res = mgram_client.check_tasks(user_id, task_ids)
+        print(f"[DEBUG MGRAM] check_tasks({user_id}, {task_ids}) => {res}")
         res = _resolve_maybe_async(res)
 
         if isinstance(res, bool):
@@ -104,7 +116,7 @@ def check_sponsor_tasks(user_id, task_ids):
 
         return False
     except Exception as e:
-        print(f"❌ MGRAM check_tasks: {e}")
+        print(f"❌ MGRAM check_tasks error: {e}")
         return False
 
 
