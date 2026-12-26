@@ -1045,11 +1045,10 @@ def show_leaderboard(chat_id, uid):
             bold = "✅ " if str(u["user_id"]) == str(uid) else ""
             text += f"  {medal} {bold}{tier_emoji} {name} — <b>{pts}</b>\n"
 
-    text += f"\n{DIV}\n\n"
-    text += f"🎁 <b>جوایز عادی:</b>\n"
-    text += f"  🥇 ۵,۰۰۰ | 🥈 ۳,۰۰۰ | 🥉 ۱,۵۰۰ | ۴-۱۰: ۵۰۰\n"
-    text += f"\n💎 <b>جوایز VIP:</b>\n"
-    text += f"  🥇 ۱۵,۰۰۰ | 🥈 ۸,۰۰۰ | 🥉 ۴,۰۰۰ | ۴-۱۰: ۲,۰۰۰"
+text += f"🎁 <b>جوایز عادی:</b>\n"
+text += f"  🥇 ۸۰۰ | 🥈 ۴۰۰ | 🥉 ۲۰۰\n"
+text += f"\n💎 <b>جوایز VIP:</b>\n"
+text += f"  🥇 ۱,۲۰۰ | 🥈 ۸۰۰ | 🥉 ۵۰۰"
 
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
     complete_mission(uid, "view_leaderboard")
