@@ -19,6 +19,7 @@
                     <div class="user-name" id="user-name">کاربر</div>
                     <div class="user-level">سطح <span id="level-num">1</span></div>
                 </div>
+                <button class="admin-icon hidden" id="admin-btn" title="مدیریت ربات">⚙️</button>
             </div>
             <div class="balance-wrapper">
                 <div class="balance-coin">💎</div>
@@ -107,6 +108,32 @@
         </section>
 
         <div class="toast-container" id="toast-container"></div>
+
+        <!-- ==== ADMIN MODAL ==== -->
+        <div class="admin-modal hidden" id="admin-modal">
+            <div class="admin-card">
+                <h3>⚙️ مدیریت ربات</h3>
+                <div class="admin-status on" id="admin-bot-status">✅ ربات روشن است</div>
+                <div class="admin-note">
+                    با خاموش کردن ربات، همه کاربران و پنل Mini App متوقف می‌شوند.
+                </div>
+                <button class="admin-toggle-btn off" id="admin-toggle-btn">
+                    🔴 خاموش کردن ربات
+                </button>
+                <button class="admin-close-btn" id="admin-close-btn">بستن</button>
+            </div>
+        </div>
+
+        <!-- ==== MAINTENANCE SCREEN ==== -->
+        <div class="maintenance hidden" id="maintenance-screen">
+            <div class="maintenance-icon">🛠</div>
+            <div class="maintenance-title">ربات در حال به‌روزرسانی است</div>
+            <div class="maintenance-text">
+                در حال حاضر امکان استفاده از ربات وجود ندارد.
+                لطفاً کمی بعد دوباره مراجعه کنید.
+            </div>
+            <button class="maintenance-btn" id="maintenance-retry">🔄 تلاش مجدد</button>
+        </div>
 
         <div class="loading" id="loading">
             <div class="spinner"></div>
