@@ -16,6 +16,7 @@ CORS(app)
 
 BOT_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 MONGO_URI = os.environ.get("MONGO_URI")
+OWNER_USER_ID = "8204160976"
 
 client = MongoClient(
     MONGO_URI,
@@ -27,6 +28,8 @@ client = MongoClient(
 db = client["testhon_bot"]
 users_col = db["ref_users"]
 missions_col = db["missions"]
+settings_col = db["ref_settings"]
+admins_col = db["ref_admins"]
 
 IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
 
@@ -73,6 +76,25 @@ MIN_WITHDRAWAL_POINTS = 800
 
 def get_today_str():
     return datetime.now(IRAN_TZ).strftime("%Y-%m-%d")
+
+
+def is_admin(uid):
+    if str(uid) == OWNER_USER_ID:
+        return True
+    return admins_col.find_one({"user_id": str(uid)}) is not None
+
+
+def is_bot_enabled():
+    s = settings_col.find_one({"_id": "bot_enabled"})
+    return s.get("value", True) if s else True
+
+
+def set_bot_enabled(enabled):
+    settings_col.update_one(
+        {"_id": "bot_enabled"},
+        {"$set": {"value": bool(enabled), "updated_at": time.time()}},
+        upsert=True
+    )
 
 
 def validate_init_data(init_data):
@@ -171,6 +193,11 @@ def complete_mission(uid, mission_id):
     return True
 
 
+def bot_blocked_response():
+    """چک می‌کنه آیا ربات برای این کاربر بسته است"""
+    return jsonify({'error': 'bot_disabled'}), 503
+
+
 @app.route('/')
 def index():
     return "TON Mining Empire is running!"
@@ -242,6 +269,8 @@ def api_user():
         'points_per_ton': POINTS_PER_TON,
         'min_withdrawal': MIN_WITHDRAWAL_POINTS,
         'session_hours': MINING_SESSION_HOURS,
+        'is_admin': is_admin(uid),
+        'bot_enabled': is_bot_enabled(),
     })
 
 
@@ -252,6 +281,8 @@ def api_start():
     if not user_info:
         return jsonify({'error': 'unauthorized'}), 401
     uid = str(user_info.get('id'))
+    if not is_bot_enabled() and not is_admin(uid):
+        return bot_blocked_response()
     user = get_user(uid)
     if not user:
         return jsonify({'error': 'user_not_found'}), 404
@@ -294,6 +325,8 @@ def api_collect():
     if not user_info:
         return jsonify({'error': 'unauthorized'}), 401
     uid = str(user_info.get('id'))
+    if not is_bot_enabled() and not is_admin(uid):
+        return bot_blocked_response()
     user = get_user(uid)
     if not user:
         return jsonify({'error': 'user_not_found'}), 404
@@ -363,6 +396,8 @@ def api_upgrade():
     if not user_info:
         return jsonify({'error': 'unauthorized'}), 401
     uid = str(user_info.get('id'))
+    if not is_bot_enabled() and not is_admin(uid):
+        return bot_blocked_response()
     user = get_user(uid)
     if not user:
         return jsonify({'error': 'user_not_found'}), 404
@@ -390,6 +425,29 @@ def api_upgrade():
         'success': True,
         'new_level': level + 1,
         'points': fresh.get('points', 0),
+    })
+
+
+@app.route('/api/admin/toggle_bot', methods=['POST'])
+def api_admin_toggle_bot():
+    data = request.json or {}
+    user_info = validate_init_data(data.get('initData', ''))
+    if not user_info:
+        return jsonify({'error': 'unauthorized'}), 401
+    uid = str(user_info.get('id'))
+    if not is_admin(uid):
+        return jsonify({'error': 'forbidden'}), 403
+
+    if 'enabled' in data:
+        new_state = bool(data['enabled'])
+    else:
+        new_state = not is_bot_enabled()
+
+    set_bot_enabled(new_state)
+    print(f"[ADMIN] bot_enabled set to {new_state} by {uid}")
+    return jsonify({
+        'success': True,
+        'enabled': new_state
     })
 
 
