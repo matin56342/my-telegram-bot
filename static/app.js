@@ -23,6 +23,8 @@ let userState = {
     points_per_ton: 8000,
     min_withdrawal: 800,
     session_hours: 4,
+    is_admin: false,
+    bot_enabled: true,
 };
 let countdownInterval = null;
 let pollingInterval = null;
@@ -167,6 +169,13 @@ async function handleStart() {
     const result = await api('/api/start');
 
     if (result.error) {
+        if (result.error === 'bot_disabled') {
+            showToast('🛠 ربات موقتاً در حال تعمیر است', 'info');
+            await refreshUser();
+            checkBotStatus();
+            btn.disabled = false;
+            return;
+        }
         showToast('❌ ' + errorMessage(result.error), 'error');
         btn.disabled = false;
         return;
@@ -189,6 +198,13 @@ async function handleCollect() {
     const result = await api('/api/collect');
 
     if (result.error) {
+        if (result.error === 'bot_disabled') {
+            showToast('🛠 ربات موقتاً در حال تعمیر است', 'info');
+            await refreshUser();
+            checkBotStatus();
+            btn.disabled = false;
+            return;
+        }
         showToast('❌ ' + errorMessage(result.error), 'error');
         btn.disabled = false;
         return;
@@ -220,6 +236,12 @@ async function handleUpgrade() {
     const result = await api('/api/upgrade');
 
     if (result.error) {
+        if (result.error === 'bot_disabled') {
+            showToast('🛠 ربات موقتاً در حال تعمیر است', 'info');
+            await refreshUser();
+            checkBotStatus();
+            return;
+        }
         showToast('❌ ' + errorMessage(result.error), 'error');
         return;
     }
@@ -306,6 +328,8 @@ function errorMessage(code) {
         'unauthorized': 'خطای احراز هویت',
         'user_not_found': 'کاربر پیدا نشد',
         'network': 'خطای شبکه',
+        'bot_disabled': 'ربات موقتاً خاموش است',
+        'forbidden': 'دسترسی ندارید',
     };
     return messages[code] || code;
 }
@@ -317,6 +341,100 @@ async function refreshUser() {
     return true;
 }
 
+// ============ ADMIN & MAINTENANCE ============
+function checkBotStatus() {
+    if (userState.bot_enabled === false && !userState.is_admin) {
+        showMaintenance();
+    } else {
+        hideMaintenance();
+    }
+    updateAdminButton();
+}
+
+function showMaintenance() {
+    document.getElementById('maintenance-screen').classList.remove('hidden');
+}
+
+function hideMaintenance() {
+    document.getElementById('maintenance-screen').classList.add('hidden');
+}
+
+function updateAdminButton() {
+    const btn = document.getElementById('admin-btn');
+    if (userState.is_admin) {
+        btn.classList.remove('hidden');
+    } else {
+        btn.classList.add('hidden');
+    }
+}
+
+function openAdminModal() {
+    document.getElementById('admin-modal').classList.remove('hidden');
+    updateAdminModal();
+}
+
+function closeAdminModal() {
+    document.getElementById('admin-modal').classList.add('hidden');
+}
+
+function updateAdminModal() {
+    const statusEl = document.getElementById('admin-bot-status');
+    const btnEl = document.getElementById('admin-toggle-btn');
+
+    if (userState.bot_enabled) {
+        statusEl.className = 'admin-status on';
+        statusEl.textContent = '✅ ربات روشن است';
+        btnEl.className = 'admin-toggle-btn off';
+        btnEl.textContent = '🔴 خاموش کردن ربات';
+    } else {
+        statusEl.className = 'admin-status off';
+        statusEl.textContent = '🔴 ربات خاموش است';
+        btnEl.className = 'admin-toggle-btn on';
+        btnEl.textContent = '🟢 روشن کردن ربات';
+    }
+}
+
+async function handleToggleBot() {
+    const btn = document.getElementById('admin-toggle-btn');
+    const newState = !userState.bot_enabled;
+    btn.disabled = true;
+    btn.textContent = '⏳ در حال اعمال...';
+
+    const result = await api('/api/admin/toggle_bot', { enabled: newState });
+
+    if (result.error) {
+        showToast('❌ ' + errorMessage(result.error), 'error');
+        btn.disabled = false;
+        updateAdminModal();
+        return;
+    }
+
+    userState.bot_enabled = result.enabled;
+    updateAdminModal();
+
+    if (result.enabled) {
+        showToast('🟢 ربات روشن شد', 'success');
+    } else {
+        showToast('🔴 ربات خاموش شد - همه متوقف شدند', 'info');
+    }
+
+    tg.HapticFeedback?.notificationOccurred('success');
+    btn.disabled = false;
+}
+
+async function retryAfterMaintenance() {
+    tg.HapticFeedback?.impactOccurred('light');
+    const ok = await refreshUser();
+    if (ok) {
+        checkBotStatus();
+        updateUI();
+        if (userState.bot_enabled) {
+            showToast('✅ ربات دوباره فعال شد', 'success');
+        }
+    }
+}
+
+// ============ INIT ============
 async function init() {
     if (tgUser.first_name) {
         document.getElementById('user-name').textContent = tgUser.first_name;
@@ -331,30 +449,50 @@ async function init() {
 
     document.getElementById('loading').classList.add('hidden');
     updateUI();
+    checkBotStatus();
 
+    // Regular buttons
     document.getElementById('btn-start').addEventListener('click', handleStart);
     document.getElementById('btn-collect').addEventListener('click', handleCollect);
     document.getElementById('btn-upgrade').addEventListener('click', handleUpgrade);
 
+    // Admin buttons
+    document.getElementById('admin-btn').addEventListener('click', openAdminModal);
+    document.getElementById('admin-close-btn').addEventListener('click', closeAdminModal);
+    document.getElementById('admin-toggle-btn').addEventListener('click', handleToggleBot);
+
+    // Maintenance retry
+    document.getElementById('maintenance-retry').addEventListener('click', retryAfterMaintenance);
+
+    // Click outside modal to close
+    document.getElementById('admin-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'admin-modal') closeAdminModal();
+    });
+
+    // Visibility change - refresh on return
     document.addEventListener('visibilitychange', async () => {
         if (!document.hidden) {
             await refreshUser();
+            checkBotStatus();
             updateUI();
         }
     });
 
+    // Polling every 30s
     pollingInterval = setInterval(async () => {
         if (document.hidden) return;
-        if (userState.state === 'mining' || userState.state === 'ready') {
-            const ok = await refreshUser();
-            if (ok && userState.state !== 'mining') {
+        const ok = await refreshUser();
+        if (ok) {
+            checkBotStatus();
+            if (userState.state !== 'mining') {
                 updateUI();
             }
         }
     }, 30000);
 
+    // Sparkles while mining
     setInterval(() => {
-        if (userState.state === 'mining') {
+        if (userState.state === 'mining' && userState.bot_enabled) {
             const miner = document.getElementById('miner');
             const rect = miner.getBoundingClientRect();
             spawnSparkles(
