@@ -41,7 +41,6 @@ MAX_WITHDRAWAL_TON = 0.1
 MINING_SESSION_HOURS = 4
 BASE_SESSIONS_PER_DAY = 6
 
-# --- تسک‌های MGRAM ---
 POINTS_MGRAM_TASK = 10
 MGRAM_DAILY_TASK_LIMIT = 10
 
@@ -110,6 +109,8 @@ POINTS_PER_REFERRAL_L2 = 20
 
 DIV = "━━━━━━━━━━━━━━━"
 IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
+
+MINIAPP_URL = "https://my-telegram-bot-d4lm.onrender.com/miniapp"
 
 # -------------------- دیتابیس --------------------
 client = MongoClient(
@@ -192,6 +193,18 @@ def url_button(text, url, color="primary"):
     prefix = emoji_map.get(color, "")
     styled = f"{prefix} {text}" if prefix else text
     return types.InlineKeyboardButton(styled, url=url)
+
+
+def webapp_button(text="🎮 ورود به Mini App"):
+    """دکمه WebApp - اگه کتابخانه پشتیبانی نکرد None برمی‌گردونه"""
+    try:
+        return types.InlineKeyboardButton(
+            text,
+            web_app=types.WebAppInfo(url=MINIAPP_URL)
+        )
+    except Exception as e:
+        print(f"WebApp button error: {e}")
+        return None
 
 
 def get_today_str():
@@ -607,7 +620,7 @@ def show_mgram_tasks(chat_id, uid):
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
 
-# -------------------- ماینینگ --------------------
+# -------------------- ماینینگ (با Mini App) --------------------
 def calculate_rate(user):
     level = user.get("mining_level", 1)
     if level < 1 or level > len(MINER_LEVELS):
@@ -638,43 +651,56 @@ def show_mining(chat_id, uid):
     max_sessions = get_max_sessions(user)
     rate = calculate_rate(user)
 
-    if ms and me:
-        if now < me:
-            elapsed = now - ms
-            total = me - ms
-            progress_pct = int(min(100, (elapsed / total) * 100))
-            bars = "█" * (progress_pct // 5) + "░" * (20 - progress_pct // 5)
-            remaining = int(me - now)
-            hours = remaining // 3600
-            minutes = (remaining % 3600) // 60
-            est_pts = int(rate * MINING_SESSION_HOURS)
+    webapp_btn = webapp_button("🎮 ورود به Mini App")
 
-            text = (
-                f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
-                f"⚙️ <b>ماینر در حال کار است...</b>\n"
-                f"⏳ زمان باقی‌مانده: <b>{hours}س {minutes}د</b>\n\n"
-                f"📊 پیشرفت:\n<code>{bars}</code> {progress_pct}%\n\n"
-                f"💰 امتیاز تخمینی: <b>{est_pts}</b>\n"
-                f"⚡ نرخ فعلی: <b>{rate:.1f} امتیاز/ساعت</b>\n\n"
-                f"🔔 بعد از اتمام جلسه برگرد و دکمه «جمع‌آوری» رو بزن!"
-            )
-            bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
-            return
-        else:
-            pts = int(rate * MINING_SESSION_HOURS)
-            text = (
-                f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
-                f"✅ <b>جلسه ماینینگ تمام شد!</b>\n\n"
-                f"💰 امتیاز آماده جمع‌آوری: <b>{pts}</b>\n"
-                f"⚡ نرخ فعلی: <b>{rate:.1f} امتیاز/ساعت</b>\n"
-                f"📊 سطح ماینر: <b>L{user.get('mining_level', 1)}</b>\n\n"
-                f"👇 برای دریافت امتیاز:"
-            )
-            kb = types.InlineKeyboardMarkup(row_width=1)
-            kb.add(ui_button(f"جمع‌آوری {pts} امتیاز", "mining_collect", "success"))
-            bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
-            return
+    # --- در حال ماین ---
+    if ms and me and now < me:
+        elapsed = now - ms
+        total = me - ms
+        progress_pct = int(min(100, (elapsed / total) * 100))
+        bars = "█" * (progress_pct // 5) + "░" * (20 - progress_pct // 5)
+        remaining = int(me - now)
+        hours = remaining // 3600
+        minutes = (remaining % 3600) // 60
+        est_pts = int(rate * MINING_SESSION_HOURS)
 
+        text = (
+            f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
+            f"⚙️ <b>ماینر در حال کار است...</b>\n"
+            f"⏳ زمان باقی‌مانده: <b>{hours}س {minutes}د</b>\n\n"
+            f"📊 پیشرفت:\n<code>{bars}</code> {progress_pct}%\n\n"
+            f"💰 امتیاز تخمینی: <b>{est_pts}</b>\n"
+            f"⚡ نرخ فعلی: <b>{rate:.1f} امتیاز/ساعت</b>\n\n"
+            f"💡 برای تجربه کامل با انیمیشن:"
+        )
+        kb = types.InlineKeyboardMarkup(row_width=1)
+        if webapp_btn:
+            kb.add(webapp_btn)
+        bot.send_message(
+            chat_id, text, parse_mode="HTML",
+            reply_markup=kb if webapp_btn else main_menu_keyboard(uid)
+        )
+        return
+
+    # --- آماده جمع‌آوری ---
+    if ms and me and now >= me:
+        pts = int(rate * MINING_SESSION_HOURS)
+        text = (
+            f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
+            f"✅ <b>جلسه ماینینگ تمام شد!</b>\n\n"
+            f"💰 امتیاز آماده جمع‌آوری: <b>{pts}</b>\n"
+            f"⚡ نرخ فعلی: <b>{rate:.1f} امتیاز/ساعت</b>\n"
+            f"📊 سطح ماینر: <b>L{user.get('mining_level', 1)}</b>\n\n"
+            f"👇 برای دریافت امتیاز:"
+        )
+        kb = types.InlineKeyboardMarkup(row_width=1)
+        if webapp_btn:
+            kb.add(webapp_btn)
+        kb.add(ui_button(f"جمع‌آوری {pts} امتیاز", "mining_collect", "success"))
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
+        return
+
+    # --- سقف روزانه پر شده ---
     if sessions_today >= max_sessions:
         text = (
             f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
@@ -683,9 +709,16 @@ def show_mining(chat_id, uid):
             f"🕐 ریست: ۰۰:۰۰ نیمه‌شب ایران\n\n"
             f"💡 با VIP می‌تونی جلسات بیشتری داشته باشی!"
         )
-        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=main_menu_keyboard(uid))
+        kb = types.InlineKeyboardMarkup(row_width=1)
+        if webapp_btn:
+            kb.add(webapp_btn)
+        bot.send_message(
+            chat_id, text, parse_mode="HTML",
+            reply_markup=kb if webapp_btn else main_menu_keyboard(uid)
+        )
         return
 
+    # --- آماده شروع ---
     est_pts = int(rate * MINING_SESSION_HOURS)
     text = (
         f"⛏️ <b>معدن مجازی</b>\n\n{DIV}\n\n"
@@ -695,9 +728,11 @@ def show_mining(chat_id, uid):
         f"⏱️ مدت جلسه: <b>{MINING_SESSION_HOURS} ساعت</b>\n"
         f"💰 درآمد هر جلسه: <b>{est_pts} امتیاز</b>\n\n"
         f"📊 امروز: <b>{sessions_today}/{max_sessions}</b> جلسه استفاده شده\n\n"
-        f"👇 برای شروع:"
+        f"💡 برای تجربه کامل با انیمیشن، Mini App را باز کن یا مستقیم شروع کن:"
     )
     kb = types.InlineKeyboardMarkup(row_width=1)
+    if webapp_btn:
+        kb.add(webapp_btn)
     kb.add(ui_button("شروع ماینینگ", "mining_start", "success"))
     bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
 
@@ -1304,7 +1339,8 @@ def show_guide(chat_id, uid):
         f"⛏️ <b>۱. معدن</b>\n"
         f"  • هر جلسه {MINING_SESSION_HOURS} ساعت طول می‌کشه\n"
         f"  • روزانه <b>{BASE_SESSIONS_PER_DAY}</b> جلسه (با VIP بیشتر)\n"
-        f"  • هرچه سطح ماینر بالاتر، نرخ بیشتر\n\n"
+        f"  • هرچه سطح ماینر بالاتر، نرخ بیشتر\n"
+        f"  • 🎮 با Mini App تجربه بهتر با انیمیشن\n\n"
         f"📈 <b>۲. ارتقای ماینر</b>\n"
         f"  • ۷ سطح (L1 تا L7)\n"
         f"  • هر سطح نرخ ماین رو افزایش می‌ده\n\n"
@@ -2054,6 +2090,9 @@ def callback_handler(call):
             )
             kb = types.InlineKeyboardMarkup(row_width=1)
             kb.add(ui_button("شروع ماینینگ بعدی", "mining_start", "success"))
+            webapp_btn = webapp_button()
+            if webapp_btn:
+                kb.add(webapp_btn)
             bot.send_message(call.message.chat.id, text, parse_mode="HTML", reply_markup=kb)
         else:
             bot.answer_callback_query(call.id, f"❌ {msg}", show_alert=True)
