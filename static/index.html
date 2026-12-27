@@ -1,260 +1,120 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#0a0e27">
-    <title>امپراتوری معدن TON</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <link rel="stylesheet" href="/static/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#050b1c">
+  <title>امپراتوری معدن TON | TESTHON</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <div id="app">
-        <div class="stars" id="stars"></div>
-
-        <!-- Header (همیشه دیده می‌شه) -->
-        <header class="header">
-            <div class="user-info">
-                <div class="avatar" id="avatar">⛏️</div>
-                <div class="user-text">
-                    <div class="user-name" id="user-name">کاربر</div>
-                    <div class="user-level">سطح <span id="level-num">1</span></div>
-                </div>
-                <button class="admin-icon hidden" id="admin-btn" title="مدیریت ربات">⚙️</button>
-            </div>
-            <div class="balance-wrapper">
-                <div class="balance-coin">💎</div>
-                <div class="balance-value" id="balance">0</div>
-                <div class="balance-ton" id="balance-ton">0.0000 TON</div>
-            </div>
-        </header>
-
-        <!-- Tab Content -->
-        <div class="tab-content">
-
-            <!-- ==================== TAB: MINE ==================== -->
-            <div class="tab-page active" id="tab-mine">
-                <section class="stats-section">
-                    <div class="stat-item">
-                        <div class="stat-label">
-                            <span>⚡ جلسات</span>
-                            <span id="sessions-text">0/6</span>
-                        </div>
-                        <div class="progress-bar">
-                            <div class="progress-fill energy" id="sessions-bar"></div>
-                        </div>
-                    </div>
-                    <div class="stat-item">
-                        <div class="stat-label">
-                            <span>🎯 آمادگی ارتقا</span>
-                            <span id="upgrade-progress-text">0%</span>
-                        </div>
-                        <div class="progress-bar">
-                            <div class="progress-fill level" id="level-bar"></div>
-                        </div>
-                    </div>
-                </section>
-
-                <main class="game-area" id="game-area">
-                    <div class="mining-info">
-                        <div class="rate-badge">
-                            ⚡ <span id="rate-value">10</span> امتیاز/ساعت
-                        </div>
-                    </div>
-
-                    <div class="miner-wrapper">
-                        <div class="miner" id="miner">
-                            <div class="miner-glow"></div>
-                            <div class="miner-icon">🚜</div>
-                            <div class="miner-drill">⚙️</div>
-                        </div>
-                        <div class="rock" id="rock">
-                            <div class="rock-icon">🪨</div>
-                        </div>
-                        <div class="sparkles" id="sparkles"></div>
-                    </div>
-
-                    <div class="progress-mining hidden" id="mining-progress">
-                        <div class="progress-mining-bar">
-                            <div class="progress-mining-fill" id="mining-fill"></div>
-                        </div>
-                        <div class="time-remaining" id="time-remaining">0 ساعت</div>
-                    </div>
-
-                    <div class="est-points hidden" id="est-points">
-                        <div class="est-label">💰 آماده جمع‌آوری</div>
-                        <div class="est-value"><span id="est-value-num">40</span> امتیاز</div>
-                    </div>
-
-                    <div class="idle-message hidden" id="idle-message">
-                        <div class="idle-text">ماینر آماده‌ست!</div>
-                        <div class="idle-sub">دکمه زیر را بزن تا شروع کنه</div>
-                    </div>
-
-                    <div class="sessions-limit hidden" id="sessions-limit">
-                        <div class="limit-icon">⏰</div>
-                        <div class="limit-text">سقف جلسات امروز پر شد</div>
-                        <div class="limit-sub">فردا ساعت ۰۰:۰۰ برگرد</div>
-                    </div>
-                </main>
-
-                <section class="actions">
-                    <button class="btn btn-primary" id="btn-start">
-                        <span class="btn-icon">⛏️</span>
-                        <span>شروع ماینینگ</span>
-                    </button>
-                    <button class="btn btn-success hidden" id="btn-collect">
-                        <span class="btn-icon">💰</span>
-                        <span>جمع‌آوری</span>
-                    </button>
-                </section>
-            </div>
-
-            <!-- ==================== TAB: UPGRADE ==================== -->
-            <div class="tab-page" id="tab-upgrade">
-                <div class="tab-header">
-                    <h2>📈 ارتقا و تجهیزات</h2>
-                    <p class="tab-subtitle">ماینرت رو قوی‌تر کن</p>
-                </div>
-
-                <div id="upgrade-card-section">
-                    <div class="loading-inline">در حال بارگذاری...</div>
-                </div>
-
-                <div class="section-title">🏭 تجهیزات دائمی</div>
-                <div id="equipment-list">
-                    <div class="loading-inline">در حال بارگذاری...</div>
-                </div>
-            </div>
-
-            <!-- ==================== TAB: REWARDS ==================== -->
-            <div class="tab-page" id="tab-rewards">
-                <div class="tab-header">
-                    <h2>🎁 جوایز روزانه</h2>
-                    <p class="tab-subtitle">ماموریت و شانس روزانه</p>
-                </div>
-
-                <div id="luckybox-section">
-                    <div class="loading-inline">در حال بارگذاری...</div>
-                </div>
-
-                <div class="section-title">📅 ماموریت‌های امروز</div>
-                <div id="missions-list">
-                    <div class="loading-inline">در حال بارگذاری...</div>
-                </div>
-            </div>
-
-            <!-- ==================== TAB: RANK ==================== -->
-            <div class="tab-page" id="tab-rank">
-                <div class="tab-header">
-                    <h2>🏆 رتبه و دعوت</h2>
-                    <p class="tab-subtitle">بهترین‌ها و زیرمجموعه‌ها</p>
-                </div>
-
-                <div class="lb-tabs">
-                    <button class="lb-tab active" data-type="normal">🎯 همه</button>
-                    <button class="lb-tab" data-type="vip">👑 VIP</button>
-                </div>
-                <div id="lb-list">
-                    <div class="loading-inline">در حال بارگذاری...</div>
-                </div>
-
-                <div class="section-title">👥 دعوت دوستان</div>
-                <div id="referral-section">
-                    <div class="loading-inline">در حال بارگذاری...</div>
-                </div>
-            </div>
-
-            <!-- ==================== TAB: PROFILE ==================== -->
-            <div class="tab-page" id="tab-profile">
-                <div class="tab-header">
-                    <h2>👤 پروفایل</h2>
-                    <p class="tab-subtitle">آمار و دستاوردهای تو</p>
-                </div>
-
-                <div id="profile-section">
-                    <div class="loading-inline">در حال بارگذاری...</div>
-                </div>
-            </div>
-
-        </div>
-
-        <!-- Bottom Navigation -->
-        <nav class="bottom-nav">
-            <button data-tab="mine" class="active">
-                <span class="nav-icon">⛏️</span>
-                <span class="nav-label">ماین</span>
-            </button>
-            <button data-tab="upgrade">
-                <span class="nav-icon">📈</span>
-                <span class="nav-label">ارتقا</span>
-            </button>
-            <button data-tab="rewards">
-                <span class="nav-icon">🎁</span>
-                <span class="nav-label">جوایز</span>
-            </button>
-            <button data-tab="rank">
-                <span class="nav-icon">🏆</span>
-                <span class="nav-label">رتبه</span>
-            </button>
-            <button data-tab="profile">
-                <span class="nav-icon">👤</span>
-                <span class="nav-label">پروفایل</span>
-            </button>
-        </nav>
-
-        <!-- Toast -->
-        <div class="toast-container" id="toast-container"></div>
-
-        <!-- Admin Modal -->
-        <div class="admin-modal hidden" id="admin-modal">
-            <div class="admin-card">
-                <h3>⚙️ مدیریت ربات</h3>
-                <div class="admin-status on" id="admin-bot-status">✅ ربات روشن است</div>
-                <div class="admin-note">
-                    با خاموش کردن ربات، همه کاربران و پنل Mini App متوقف می‌شوند.
-                </div>
-                <button class="admin-toggle-btn off" id="admin-toggle-btn">
-                    🔴 خاموش کردن ربات
-                </button>
-                <button class="admin-close-btn" id="admin-close-btn">بستن</button>
-            </div>
-        </div>
-
-        <!-- Withdraw Modal -->
-        <div class="withdraw-modal hidden" id="withdraw-modal">
-            <div class="withdraw-card">
-                <h3>💸 درخواست برداشت</h3>
-                <div class="withdraw-note">
-                    آدرس ولت TON خود را وارد کن.
-                    <br>
-                    <small>مثال: UQ... یا EQ...</small>
-                </div>
-                <input type="text" class="withdraw-input" id="withdraw-wallet" placeholder="آدرس ولت TON..." autocomplete="off" spellcheck="false">
-                <div class="withdraw-error hidden" id="withdraw-error"></div>
-                <button class="withdraw-submit" id="withdraw-submit">تایید و ارسال درخواست</button>
-                <button class="admin-close-btn" id="withdraw-close-btn">لغو</button>
-            </div>
-        </div>
-
-        <!-- Maintenance Screen -->
-        <div class="maintenance hidden" id="maintenance-screen">
-            <div class="maintenance-icon">🛠</div>
-            <div class="maintenance-title">ربات در حال به‌روزرسانی است</div>
-            <div class="maintenance-text">
-                در حال حاضر امکان استفاده از ربات وجود ندارد.
-                لطفاً کمی بعد دوباره مراجعه کنید.
-            </div>
-            <button class="maintenance-btn" id="maintenance-retry">🔄 تلاش مجدد</button>
-        </div>
-
-        <!-- Loading -->
-        <div class="loading" id="loading">
-            <div class="spinner"></div>
-            <div class="loading-text">در حال بارگذاری...</div>
-        </div>
+<div id="app">
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <header class="topbar">
+    <div class="identity">
+      <div class="avatar" id="avatar">⛏️</div>
+      <div><div class="user-name" id="user-name">کاربر</div><div class="level-pill">سطح <b id="level-num">1</b></div></div>
+      <button class="admin-icon hidden" id="admin-btn" aria-label="مدیریت">⚙</button>
     </div>
+    <div class="wallet-card">
+      <div class="ton-symbol">◇</div>
+      <div><div class="balance-value" id="balance">0</div><div class="balance-ton" id="balance-ton">0.0000 TON</div></div>
+    </div>
+  </header>
 
-    <script src="/static/app.js"></script>
+  <main class="tab-content">
+    <section class="tab-page active" id="tab-mine">
+      <div class="quick-stats">
+        <div class="quick-stat"><span class="stat-icon yellow">ϟ</span><div><b id="rate-value">10</b><small>امتیاز / ساعت</small></div></div>
+        <div class="quick-stat"><span class="stat-icon blue">▦</span><div><b id="sessions-text">0/6</b><small>جلسات امروز</small></div></div>
+        <div class="quick-stat"><span class="stat-icon orange">♨</span><div><b id="streak-value">0</b><small>روز متوالی</small></div></div>
+      </div>
+      <div class="mine-scene">
+        <div class="scene-stars"></div>
+        <div class="mine-sign"><span class="crown">♛</span><strong>TESTHON</strong><small>TON MINING EMPIRE</small></div>
+        <div class="crystal crystal-one">◆</div><div class="crystal crystal-two">◆</div><div class="crystal crystal-three">◆</div>
+        <div class="machine-wrap"><div class="machine-ring"></div><div class="machine">⚒</div><div class="machine-core">◇</div></div>
+        <div class="ore">◆</div>
+        <div class="scene-caption" id="scene-caption">⛏ آماده استخراج</div>
+      </div>
+      <div class="mining-panel">
+        <div class="panel-heading"><span id="mining-state-label">ماینر آماده شروع است</span><b id="mining-percent">0%</b></div>
+        <div class="progress-track"><div class="progress-fill" id="mining-fill"></div></div>
+        <div class="timer-row"><span>زمان باقی‌مانده</span><strong id="time-remaining">04:00:00</strong></div>
+      </div>
+      <div class="reward-panel">
+        <div class="reward-coin">◇</div><div><small>پاداش تقریبی این جلسه</small><strong><span id="est-value-num">40</span> امتیاز</strong></div>
+      </div>
+      <div class="action-row">
+        <button class="btn btn-collect hidden" id="btn-collect">✦ جمع‌آوری پاداش</button>
+        <button class="btn btn-start" id="btn-start">▶ شروع ماینینگ</button>
+      </div>
+      <div class="session-foot"><span>پیشرفت تا ارتقای بعدی</span><b id="upgrade-progress-text">0%</b></div>
+      <div class="mini-track"><div id="level-bar"></div></div>
+      <div class="session-foot"><span>سقف جلسات روزانه</span><b id="sessions-limit-label">6 جلسه</b></div>
+      <div id="sessions-limit" class="notice hidden">⏰ سقف جلسات امروز تکمیل شده است. فردا دوباره برگرد.</div>
+      <div id="idle-message" class="notice hidden">ماینر آماده است؛ برای شروع جلسه دکمه سبز را بزن.</div>
+      <div id="mining-progress" class="hidden"></div>
+    </section>
+
+    <section class="tab-page" id="tab-upgrade">
+      <div class="page-title"><h2>ارتقا و تجهیزات</h2><p>قدرت دستگاه استخراجت را افزایش بده</p></div>
+      <div id="upgrade-card-section" class="stack"><div class="loading-inline">در حال بارگذاری...</div></div>
+      <h3 class="section-title">🏭 تجهیزات دائمی</h3>
+      <div id="equipment-list" class="stack"><div class="loading-inline">در حال بارگذاری...</div></div>
+    </section>
+
+    <section class="tab-page" id="tab-rewards">
+      <div class="page-title"><h2>جوایز روزانه</h2><p>صندوق شانس و مأموریت‌های روزانه</p></div>
+      <div id="luckybox-section" class="stack"><div class="loading-inline">در حال بارگذاری...</div></div>
+      <h3 class="section-title">📅 مأموریت‌های امروز</h3>
+      <div id="missions-list" class="stack"><div class="loading-inline">در حال بارگذاری...</div></div>
+    </section>
+
+    <section class="tab-page" id="tab-rank">
+      <div class="page-title"><h2>رتبه و دعوت دوستان</h2><p>جایگاهت در امپراتوری معدن</p></div>
+      <div class="switcher"><button class="lb-tab active" data-type="normal">همه کاربران</button><button class="lb-tab" data-type="vip">کاربران VIP</button></div>
+      <div id="lb-list" class="stack"><div class="loading-inline">در حال بارگذاری...</div></div>
+      <h3 class="section-title">👥 دعوت دوستان</h3>
+      <div id="referral-section" class="stack"><div class="loading-inline">در حال بارگذاری...</div></div>
+    </section>
+
+    <section class="tab-page" id="tab-profile">
+      <div class="page-title"><h2>پروفایل معدن‌کار</h2><p>آمار، سطح و دستاوردها</p></div>
+      <div id="profile-section" class="stack"><div class="loading-inline">در حال بارگذاری...</div></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="active" data-tab="mine"><span>⚒</span><small>ماین</small></button>
+    <button data-tab="upgrade"><span>↗</span><small>ارتقا</small></button>
+    <button data-tab="rewards"><span>♜</span><small>جوایز</small></button>
+    <button data-tab="rank"><span>♛</span><small>رتبه</small></button>
+    <button data-tab="profile"><span>♙</span><small>پروفایل</small></button>
+  </nav>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <div class="modal hidden" id="admin-modal"><div class="modal-card">
+    <div class="modal-symbol">⚙</div><h3>مدیریت ربات</h3>
+    <p id="admin-bot-status">ربات روشن است</p>
+    <button class="btn btn-danger" id="admin-toggle-btn">خاموش کردن ربات</button>
+    <button class="btn btn-ghost" id="admin-close-btn">بستن</button>
+  </div></div>
+
+  <div class="modal hidden" id="withdraw-modal"><div class="modal-card">
+    <div class="modal-symbol">◇</div><h3>درخواست برداشت</h3>
+    <p>آدرس کیف پول TON را وارد کن.</p>
+    <input id="withdraw-wallet" class="input" type="text" placeholder="آدرس ولت TON" autocomplete="off" spellcheck="false">
+    <div id="withdraw-error" class="error hidden"></div>
+    <button class="btn btn-start" id="withdraw-submit">ارسال درخواست</button>
+    <button class="btn btn-ghost" id="withdraw-close-btn">انصراف</button>
+  </div></div>
+
+  <div id="maintenance-screen" class="maintenance hidden"><div class="modal-symbol">🛠</div><h2>ربات در حال به‌روزرسانی است</h2><p>لطفاً کمی بعد دوباره مراجعه کنید.</p><button class="btn btn-start" id="maintenance-retry">تلاش مجدد</button></div>
+  <div id="loading" class="loading"><div class="loader"></div><p>در حال ورود به معدن...</p></div>
+</div>
+<script src="/static/app.js"></script>
 </body>
 </html>
