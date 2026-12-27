@@ -4,3 +4,4 @@ requests
 dnspython
 Flask
 mgram-sdk
+flask-cors
