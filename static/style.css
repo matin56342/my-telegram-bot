@@ -673,3 +673,196 @@ body.shake {
     .rock-icon { font-size: 60px; }
     .rate-badge { font-size: 12px; padding: 4px 12px; }
 }
+/* ============ ADMIN BUTTON ============ */
+.admin-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #9d4edd, #6a1b9a);
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 15px rgba(157, 78, 221, 0.5);
+    margin-left: 8px;
+    transition: transform 0.2s;
+    animation: pulse-admin 2s infinite;
+}
+
+@keyframes pulse-admin {
+    0%, 100% { box-shadow: 0 4px 15px rgba(157, 78, 221, 0.5); }
+    50% { box-shadow: 0 4px 25px rgba(157, 78, 221, 0.9); }
+}
+
+.admin-icon.hidden { display: none !important; }
+.admin-icon:active { transform: scale(0.9); }
+
+/* ============ ADMIN MODAL ============ */
+.admin-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    z-index: 9997;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    animation: fade-in 0.2s;
+}
+
+.admin-modal.hidden { display: none !important; }
+
+@keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.admin-card {
+    background: #1a1f3a;
+    border: 1px solid rgba(157, 78, 221, 0.4);
+    border-radius: 20px;
+    padding: 24px;
+    max-width: 340px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+    animation: slide-up 0.3s;
+}
+
+@keyframes slide-up {
+    from { transform: translateY(30px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+}
+
+.admin-card h3 {
+    font-size: 18px;
+    margin-bottom: 16px;
+    color: #ffd700;
+    font-weight: 800;
+}
+
+.admin-status {
+    padding: 12px;
+    border-radius: 12px;
+    margin: 12px 0;
+    font-weight: 700;
+    font-size: 14px;
+}
+
+.admin-status.on {
+    background: rgba(0, 255, 136, 0.15);
+    color: #00ff88;
+    border: 1px solid rgba(0, 255, 136, 0.4);
+}
+
+.admin-status.off {
+    background: rgba(255, 71, 87, 0.15);
+    color: #ff4757;
+    border: 1px solid rgba(255, 71, 87, 0.4);
+}
+
+.admin-note {
+    font-size: 12px;
+    color: #a0a8c5;
+    line-height: 1.6;
+    margin: 12px 0;
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 8px;
+}
+
+.admin-toggle-btn {
+    width: 100%;
+    padding: 14px;
+    border-radius: 12px;
+    border: none;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    margin-bottom: 8px;
+    color: #fff;
+    transition: all 0.2s;
+}
+
+.admin-toggle-btn:active { transform: scale(0.97); }
+.admin-toggle-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.admin-toggle-btn.off { background: linear-gradient(135deg, #ff4757, #cc1626); }
+.admin-toggle-btn.on { background: linear-gradient(135deg, #00ff88, #00cc6a); }
+
+.admin-close-btn {
+    width: 100%;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: transparent;
+    color: #a0a8c5;
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.admin-close-btn:active { background: rgba(255, 255, 255, 0.05); }
+
+/* ============ MAINTENANCE SCREEN ============ */
+.maintenance {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 14, 39, 0.98);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    z-index: 9998;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+    gap: 16px;
+    animation: fade-in 0.3s;
+}
+
+.maintenance.hidden { display: none !important; }
+
+.maintenance-icon {
+    font-size: 80px;
+    animation: pulse-slow 2s infinite;
+    filter: drop-shadow(0 0 20px rgba(255, 215, 0, 0.5));
+}
+
+.maintenance-title {
+    font-size: 22px;
+    font-weight: 800;
+    color: #ffd700;
+    text-shadow: 0 0 15px rgba(255, 215, 0, 0.5);
+}
+
+.maintenance-text {
+    font-size: 14px;
+    color: #a0a8c5;
+    max-width: 300px;
+    line-height: 1.8;
+}
+
+.maintenance-btn {
+    margin-top: 16px;
+    padding: 14px 32px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #00d4ff, #0099cc);
+    color: #fff;
+    border: none;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 212, 255, 0.4);
+    transition: all 0.2s;
+}
+
+.maintenance-btn:active { transform: scale(0.95); }
